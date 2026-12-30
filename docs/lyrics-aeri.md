@@ -9,3 +9,9 @@ Timed files in BrimDeck’s own lyric folders take precedence. For Aeri or ytm-r
 The first usable timed source in cache order wins. Aeri’s selected provider, per-song offsets and translations are not in the snapshot. Word highlighting requires the word fragments to match the displayed text. Timing follows the Windows media timeline. Missing or damaged files, plain lyrics, an unavailable socket or a metadata mismatch leave BrimDeck’s existing lookup available.
 
 The adapter targets [Aeri’s snapshot](https://github.com/grapedjuice/aeri/blob/ba1c826/src/remote.rs) and [gzip cache](https://github.com/grapedjuice/aeri/blob/ba1c826/src/lyrics_cache.rs) at revision ba1c826. Synthetic tests cover cache identity, timing and invalid data. Live verification requires a running Aeri session with the optional connection enabled.
+
+## Verification
+
+Run `dotnet run --project tests/BrimDeck.Tests` from the repository root. The Aeri tests use synthetic media, an ephemeral loopback WebSocket server, a temporary gzip cache and an in-memory HTTP provider. They verify that a later lookup can replace a cached fallback and that cancellation discards an incomplete snapshot. They do not start Aeri or exercise the Windows media session or the island’s retry timer.
+
+For a live check, play a track with timed lyrics already available in Aeri. Compare the current line during playback, after pausing and after seeking back. Switch tracks while the second track’s lyrics are loading and check that the previous line clears. The island retries after approximately 3 and 12 additional seconds when another provider answered first.

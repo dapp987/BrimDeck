@@ -41,7 +41,7 @@ public static class AeriLyrics
     private static bool Matches(string app) =>
         Path.GetFileName(app).ToLowerInvariant() is "ytm-rs" or "ytm-rs.exe" or "aeri" or "aeri.exe";
 
-    internal static async Task<Lyrics?> FindAsync(MediaTrack track, CancellationToken token)
+    internal static async Task<Lyrics?> FindAsync(MediaTrack track, CancellationToken token, (int Port, string Root)? endpoint)
     {
         if (!IsAeri(track) || track.State == MediaState.Stopped) return null;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -50,7 +50,7 @@ public static class AeriLyrics
         {
             using var socket = new ClientWebSocket();
             socket.Options.Proxy = null;
-            await socket.ConnectAsync(new Uri("ws://127.0.0.1:26540"), timeout.Token).ConfigureAwait(false);
+            await socket.ConnectAsync(new Uri($"ws://127.0.0.1:{endpoint?.Port ?? 26540}"), timeout.Token).ConfigureAwait(false);
             var buffer = new byte[128 * 1024];
             int length = 0;
             while (length < buffer.Length)
@@ -59,7 +59,7 @@ public static class AeriLyrics
                 if (part.MessageType != WebSocketMessageType.Text) return null;
                 length += part.Count;
                 if (!part.EndOfMessage) continue;
-                string root = Environment.GetEnvironmentVariable("YTM_DATA_DIR")
+                string root = endpoint?.Root ?? Environment.GetEnvironmentVariable("YTM_DATA_DIR")
                     ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ytm-rs", "data");
                 var result = Read(track, Encoding.UTF8.GetString(buffer, 0, length), root);
                 timeout.Token.ThrowIfCancellationRequested();
