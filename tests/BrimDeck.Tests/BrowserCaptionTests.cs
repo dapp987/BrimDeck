@@ -60,13 +60,25 @@ internal static class BrowserCaptionTests
         Send(6, 1, "new", true, "two");
         Send(7, 1, "old", true);
         check("Previous generation cannot replay", captions.Current(seek, now) == "new");
+        var last = captions.Match(seek, now);
+        var waiting = captions.Match(seek, now.AddMilliseconds(2000), previous: last);
+        check("Throttled CC drops stale words without flashing the title",
+            last is { Text: "new" } && waiting is { Text: "", Media: "two" } &&
+            captions.Match(seek, now.AddMilliseconds(2000)) == null &&
+            captions.Match(seek with { Title = "Other" }, now.AddMilliseconds(2000), previous: last) == null);
+        check("A seek mismatch cannot display an old line or reset the same media",
+            captions.Match(pausedSong, now, previous: last) is { Text: "", Seeking: true });
+        var mismatch = captions.Match(pausedSong, now, previous: last);
+        check("Persistent clock mismatch restores provider", captions.Match(pausedSong, now.AddSeconds(2), previous: mismatch) == null);
         Send(8, 1, "", true, "two", false);
+        check("Explicit CC off bypasses the heartbeat grace period", captions.Match(seek, now, previous: last) == null);
         check("Disabling CC lets readers sleep", !captions.HasLiveSamples(now));
         check("CC disabled restores provider", captions.Current(seek, now) == null);
         Send(9, 1, "old", true, "two", age: 3000);
         check("Expired message ignored", captions.Current(seek, now) == null);
         Send(10, 1, "fresh", true, "two");
         check("Disconnected caption readers sleep after the last heartbeat", !captions.HasLiveSamples(now.AddMilliseconds(1601)));
+        check("Disconnected CC eventually clears even the indicator", captions.Match(seek, now.AddSeconds(4), previous: last) == null);
         check("Missing heartbeat restores provider", captions.Current(seek, now.AddSeconds(3)) == null);
         Send(11, 1, "fresh", true, "two");
 

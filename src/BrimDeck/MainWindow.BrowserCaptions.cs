@@ -90,7 +90,7 @@ public partial class MainWindow
     {
         var now = DateTimeOffset.UtcNow;
         RefreshCaption(now);
-        if (_captions is not { } source || source.HasLiveSamples(now)) return;
+        if (_browserCue is not null || _captions is not { } source || source.HasLiveSamples(now)) return;
         _captionTick?.Stop();
         Interlocked.Exchange(ref _captionAwake, 0);
         // A pipe write can race the last tick, before the wake flag was released.
@@ -101,7 +101,7 @@ public partial class MainWindow
     {
         var next = _mediaTrack is { } track && _providerLyrics.Source != LyricsService.LocalSource
             && _seekPreview.Pending is null && string.IsNullOrWhiteSpace(track.EmbeddedLyrics)
-            ? _captions?.Match(track, at ?? DateTimeOffset.UtcNow, _captionsSince) : null;
+            ? _captions?.Match(track, at ?? DateTimeOffset.UtcNow, _captionsSince, _browserCue) : null;
         if (next == _browserCue) return;
         bool changedForm = next is null || _browserCaption is null;
         _browserCue = next;

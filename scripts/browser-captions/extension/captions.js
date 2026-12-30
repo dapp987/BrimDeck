@@ -37,9 +37,11 @@
         }
     }
 
+    let sentAt = 0;
     function send(fields) {
         if (!chrome.runtime?.id) return stop();
-        chrome.runtime.sendMessage({ ...fields, session, media, sequence: ++sequence, at: Date.now() })
+        sentAt = Date.now();
+        chrome.runtime.sendMessage({ ...fields, session, media, sequence: ++sequence, at: sentAt })
             .catch(stop);
     }
 
@@ -143,6 +145,11 @@
     }
     for (const event of ["play", "pause", "seeking", "seeked", "ended", "loadedmetadata", "emptied"])
         document.addEventListener(event, sample, true);
+    // Brave can delay a background tab's interval for several seconds. Use
+    // playback events only to recover a missed heartbeat, never to poll idle tabs.
+    document.addEventListener("timeupdate", () => {
+        if (timer && previous && !current.paused && Date.now() - sentAt >= 750) sample(true);
+    }, true);
     if (youtube) {
         document.addEventListener("yt-navigate-finish", sample, true);
         document.addEventListener("yt-player-updated", sample, true);

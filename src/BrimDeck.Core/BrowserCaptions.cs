@@ -8,8 +8,9 @@ public sealed class BrowserCaptions
 {
     private sealed record Sample(string Browser, string Session, string Media, long Sequence, long At, string Title,
         string Artist, double Duration, double Position, bool Paused, bool Active, string Text, bool Music = false, bool Seeking = false);
-    public readonly record struct Cue(string Text, string Media, bool Music, bool Seeking);
+    public readonly record struct Cue(string Text, string Media, bool Music, bool Seeking, string Session, long? WaitingSince = null);
     private const int LifetimeMs = 1600;
+    private const int IndicatorLimitMs = 3250;
     private readonly Dictionary<(string, string), Sample> _latest = [];
     private readonly Queue<(string Browser, string Session, string Media)> _retired = new();
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { RespectRequiredConstructorParameters = true };
@@ -121,31 +122,43 @@ public sealed class BrowserCaptions
     public string? Current(MediaTrack track, DateTimeOffset now, long since = 0) => Match(track, now, since)?.Text;
 
     // Resolve text and presentation hints in one pass. Never borrow a flag from another tab.
-    public Cue? Match(MediaTrack track, DateTimeOffset now, long since = 0)
+    public Cue? Match(MediaTrack track, DateTimeOffset now, long since = 0, Cue? previous = null)
     {
         if (track.State is not (MediaState.Playing or MediaState.Paused) || Player(track) is not { } player
             || string.IsNullOrWhiteSpace(track.Title)) return null;
         long time = now.ToUnixTimeMilliseconds();
-        Cue? match = null;
+        Cue? match = null, gap = null;
         lock (_latest)
         {
             foreach (var (key, sample) in _latest)
-                if (sample.At < time - LifetimeMs) _latest.Remove(key);
+                if (sample.At < time - IndicatorLimitMs) _latest.Remove(key);
             foreach (var sample in _latest.Values)
             {
                 if (!sample.Active || sample.Browser != player || sample.At < since
-                    || sample.At > time + 250 || sample.Paused != (track.State == MediaState.Paused)
+                    || sample.At > time + 250
                     || !Same(sample.Title, track.Title)
                     || sample.Artist.Length > 0 && track.Artist.Length > 0 && !Same(sample.Artist, track.Artist)
                     || sample.Duration > 0 && track.Duration > TimeSpan.Zero && Math.Abs(sample.Duration - track.Duration.TotalSeconds) > 2)
                     continue;
                 double elapsed = track.Advancing ? (time - sample.At) / 1000d * track.Rate : 0;
-                if (track.HasTimeline && Math.Abs(track.Position(now).TotalSeconds - sample.Position - elapsed) > 1.25) continue;
+                if (sample.At < time - LifetimeMs || sample.Paused != (track.State == MediaState.Paused) ||
+                    track.HasTimeline && Math.Abs(track.Position(now).TotalSeconds - sample.Position - elapsed) > 1.25)
+                {
+                    // The tab can report a seek before Windows, or miss a heartbeat.
+                    // Only carry a gap across the same tab and media, never its words.
+                    if (previous is { } prior && prior.Session == sample.Session && prior.Media == sample.Media)
+                    {
+                        long start = prior.WaitingSince ?? time;
+                        if (time - start <= LifetimeMs)
+                            gap = prior with { Text = "", Seeking = true, WaitingSince = start };
+                    }
+                    continue;
+                }
                 if (match is not null) return null; // Indistinguishable tabs.
-                match = new Cue(sample.Text.Trim(), sample.Media, sample.Music, sample.Seeking);
+                match = new Cue(sample.Text.Trim(), sample.Media, sample.Music, sample.Seeking, sample.Session);
             }
         }
-        return match;
+        return match ?? gap;
     }
 
     private static bool Same(string a, string b) => a.Trim().Equals(b.Trim(), StringComparison.OrdinalIgnoreCase);

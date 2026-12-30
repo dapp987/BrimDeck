@@ -36,7 +36,7 @@ function page(youtube = true, enabled = true, site = "www.youtube.com") {
         }
     };
     vm.runInNewContext(fs.readFileSync(__dirname + "/extension/captions.js", "utf8"), context);
-    return { sent, counts, toggle(on) { cc.enabled = on; listeners.get(cc)?.fn([]); }, video, player, segments, cc, events, context, advance(ms = 500) { time += ms; if (tick) { counts.ticks++; tick(); } return sent.at(-1); } };
+    return { sent, counts, toggle(on) { cc.enabled = on; listeners.get(cc)?.fn([]); }, video, player, segments, cc, events, context, elapse(ms) { time += ms; }, advance(ms = 500) { time += ms; if (tick) { counts.ticks++; tick(); } return sent.at(-1); } };
 }
 
 test("YouTube mirrors creator lines, rolling automatic segments, gaps and CC off", () => {
@@ -195,4 +195,23 @@ test("Music gaps use explicit player signals without guessing from ordinary vide
     p.events.seeked();
     assert.equal(p.sent.at(-1).seeking, false);
     assert.ok(!JSON.stringify(p.sent).includes("music.youtube.com"));
+});
+
+test("Playing CC recovers a throttled heartbeat without polling disabled pages", () => {
+    const p = page();
+    p.segments.push({ textContent: "A", getClientRects: () => [1] });
+    p.advance();
+    const sent = p.sent.length;
+    const queries = p.counts.queries;
+    p.elapse(250);
+    p.events.timeupdate?.();
+    assert.equal(p.counts.queries, queries);
+    p.elapse(750);
+    p.events.timeupdate?.();
+    assert.equal(p.sent.length, sent + 1);
+    p.toggle(false);
+    const off = p.counts.queries;
+    p.elapse(2000);
+    p.events.timeupdate?.();
+    assert.equal(p.counts.queries, off);
 });
