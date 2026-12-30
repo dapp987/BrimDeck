@@ -70,7 +70,7 @@ try {
     $required = @(
         'BrimDeck.exe', 'BrimDeck.dll', 'BrimDeck.Core.dll', 'BrimDeck.Protocol.dll', 'BrimDeck.runtimeconfig.json'
         'coreclr.dll', 'PresentationFramework.dll', 'BrimDeck.Notify.exe', 'brim.exe', 'BrimDeck.Startup.exe'
-        'LICENSE', 'ThirdPartyNotices.txt', 'MULAI-DI-SINI.txt', 'Captions/Register.ps1', 'Captions/BrimDeck.Captions.exe'
+        'BrimDeck.enhanced', 'Update-Enhanced.ps1', 'LICENSE', 'ThirdPartyNotices.txt', 'MULAI-DI-SINI.txt', 'Captions/Register.ps1', 'Captions/BrimDeck.Captions.exe'
         'Captions/extension/manifest.json', 'Captions/extension/captions.js', 'Captions/extension/worker.js'
     )
     # Publish shared runtime files last from the ReadyToRun desktop app.
@@ -92,6 +92,16 @@ try {
         Copy-Item "$output/$rid/brimdeck-agent" $destination.FullName
         $required += "wsl/$rid/brimdeck-agent"
     }
+    $version = '0.0.0'
+    if ($env:GITHUB_REF_TYPE -eq 'tag') {
+        if ($env:GITHUB_REF_NAME -cnotmatch '^enhanced-v([0-9]+\.[0-9]+\.[0-9]+)$') { throw 'Invalid Enhanced tag' }
+        $version = $Matches[1]
+    } elseif ($env:BRIMDECK_ENHANCED_VERSION) {
+        if ($env:BRIMDECK_ENHANCED_VERSION -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid Enhanced version' }
+        $version = $env:BRIMDECK_ENHANCED_VERSION
+    }
+    Set-Content "$root/BrimDeck.enhanced" $version -Encoding ascii
+    Copy-Item "$PSScriptRoot/Update-Enhanced.ps1" "$root/Update-Enhanced.ps1"
     $pending = "$output/package.partial"
     New-PortablePackage -SourceDir $root -Destination $pending -Folder $folder | Out-Null
     Assert-Archive $pending $root $folder $required

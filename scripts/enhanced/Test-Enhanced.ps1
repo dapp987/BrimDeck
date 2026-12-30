@@ -9,6 +9,10 @@ $requiredCore = @(
     'An open WAL history resolves a later cache on retry'
     'Ambiguous versions fall back even if only one has a cache'
     'Missing heartbeat restores provider'
+    'Only a fresh active browser frame wakes idle readers'
+    'Disconnected caption readers sleep after the last heartbeat'
+    'Monitor ranking keeps changing leads under 24 KiB per 200 apps'
+    'Enhanced checks only official fork portable release metadata'
     'Same-user caption pipe accepts fragmented frames after malformed input and stops'
     'Enhanced reports upstream releases without installing stock updates'
 )
@@ -58,6 +62,7 @@ try {
 
     dotnet run --project tests/BrimDeck.MediaTests -c Release --no-build > "$logs/media.log"
     dotnet run --project tests/BrimDeck.WindowsTests -c Release --no-build -- --hosted > "$logs/windows.log"
+    Assert-TestEvidence "$logs/windows.log" @('Raster cache reuses evicted nodes within count and byte limits') 'PASS: '
     foreach ($suite in 'media','windows') {
         $summary = Get-Content "$logs/$suite.log" -Tail 1
         if ($summary -notmatch '^[1-9]\d+ .*checks passed\.') { throw "Missing $suite results in $logs" }
@@ -72,6 +77,10 @@ try {
         if ($passed -cnotcontains $name) { throw "Missing browser test '$name' in $logs" }
     }
     Get-Content "$logs/browser.log" -Tail 8
+
+    & "$PSScriptRoot/Test-PortableEnhanced.ps1"
+    pwsh -NoProfile -File "$PSScriptRoot/Test-Sync-Upstream.ps1"
+    & "$PSScriptRoot/Test-EnhancedAutomation.ps1"
 
     if ($clean -and (git rev-parse HEAD) -eq $commit -and !(git status --porcelain)) {
         Set-Content $stamp $commit
