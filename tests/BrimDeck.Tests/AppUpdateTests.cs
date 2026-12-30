@@ -5,6 +5,19 @@ internal static class AppUpdateTests
 {
     public static async Task Run(string root, Action<string, bool> check)
     {
+        var stock = new UpdateFixture { PendingRelease = new("0.2.0", "Cached installer", 100) };
+        var enhanced = new AppUpdates(new EnhancedUpdates(stock), Path.Combine(root, "enhanced")) { Beta = true };
+        await enhanced.CheckAsync(true);
+        await enhanced.DownloadAsync();
+        bool savedEnhanced = false;
+        check("Enhanced reports upstream releases without installing stock updates",
+            !enhanced.CanInstall && enhanced.Stage == AppUpdateStage.Available && enhanced.Release == stock.Release &&
+            stock.LastBeta == true && stock.Downloads == 0 && !enhanced.PrepareRestart(() => savedEnhanced = true) &&
+            !savedEnhanced && stock.Installs == 0);
+        check("Enhanced refuses both portable replacement commands",
+            EnhancedUpdates.BlocksHelper(["--portable-update", "target", "1", "failure"]) &&
+            EnhancedUpdates.BlocksHelper(["--portable-replace", "target"]) && !EnhancedUpdates.BlocksHelper([]));
+
         var time = DateTimeOffset.UtcNow;
         var backend = new UpdateFixture();
         var folder = Path.Combine(root, "updates");

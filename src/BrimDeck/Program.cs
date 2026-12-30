@@ -19,8 +19,8 @@ internal static class Program
         // A data move started from About › 数据存储 runs while BrimDeck is closed and opens it again when done (DataMover).
         if (args is [DataMover.Switch]) { Environment.ExitCode = DataMover.Run(); return; }
         if (args is [Native.DataFolderAccess.Switch, var pipe]) { Environment.ExitCode = Native.DataFolderAccess.RunElevated(pipe); return; }
-        // A newer portable version started to replace this folder's files; it does that and exits without opening the app.
-        if (Core.PortableUpdate.TryRun(args, out var exitCode)) { Environment.ExitCode = exitCode; return; }
+        // Enhanced never acts as a stock portable replacement helper.
+        if (Core.EnhancedUpdates.BlocksHelper(args)) { Environment.ExitCode = 1; return; }
         // The elevated instance a player's install starts writes its libcef.dll and exits without opening the app.
         if (args is [Native.KugouInstall.ElevatedSwitch, var mode, var library]) { Environment.ExitCode = Native.KugouInstall.RunElevated(mode, library); return; }
         if (args is [Native.NeteaseInstall.ElevatedSwitch, var neteaseMode, var neteaseLibrary]) { Environment.ExitCode = Native.NeteaseInstall.RunElevated(neteaseMode, neteaseLibrary); return; }
