@@ -1,0 +1,93 @@
+name: BrimDeck Enhanced
+on:
+  push:
+    branches: [fork/integration]
+    tags: ['enhanced-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'dapp987/BrimDeck' && !github.event.deleted
+    runs-on: windows-latest
+    timeout-minutes: 45
+    outputs:
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check release tag
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_NAME -cnotmatch '^enhanced-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+              throw 'Use enhanced-vX.Y.Z'
+          }
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA -or (git rev-parse origin/fork/integration) -cne $env:GITHUB_SHA) {
+              throw 'Tag the current fork/integration tip'
+          }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check publication boundaries
+        shell: pwsh
+        run: ./scripts/enhanced/Test-EnhancedAutomation.ps1
+      - name: Run Enhanced suite
+        shell: pwsh
+        run: ./scripts/enhanced/Test-Enhanced.ps1
+      - name: Package tested commit
+        id: package
+        shell: pwsh
+        run: |
+          ./scripts/enhanced/Pack-Enhanced.ps1
+          $files = @(Get-ChildItem .artifacts/enhanced/*/BrimDeck-Enhanced-*-win-x64.zip -File)
+          if ($files.Count -ne 1 -or $files[0].Name -cnotmatch '^BrimDeck-Enhanced-([a-f0-9]{7,40})-win-x64\.zip$' -or
+              !$env:GITHUB_SHA.StartsWith($Matches[1])) { throw 'Expected one Enhanced ZIP for this commit' }
+          New-Item -ItemType Directory -Path candidate
+          Copy-Item -LiteralPath $files[0].FullName -Destination candidate/portable.zip
+          $digest = (Get-FileHash candidate/portable.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "sha256=$digest" >> $env:GITHUB_OUTPUT
+          "Commit $env:GITHUB_SHA SHA256 $digest" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: enhanced-${{ github.sha }}
+          path: candidate/portable.zip
+          if-no-files-found: error
+
+  publish:
+    needs: verify
+    if: github.repository == 'dapp987/BrimDeck' && github.ref_type == 'tag' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # Never check out the project, unzip the package or run build output here.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: enhanced-${{ github.sha }}
+          path: candidate
+      - name: Publish verified portable ZIP
+        shell: pwsh
+        env:
+          EXPECTED: ${{ needs.verify.outputs.sha256 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = $env:GITHUB_REF_NAME
+          $repo = $env:GITHUB_REPOSITORY
+          $version = $tag.Substring('enhanced-v'.Length)
+          $file = "BrimDeck-Enhanced-$version.zip"
+          $digest = (Get-FileHash candidate/portable.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -cne $env:EXPECTED) { throw 'ZIP hash changed' }
+          if ((gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha) -cne $env:GITHUB_SHA) { throw 'Tag changed' }
+          Move-Item candidate/portable.zip $file
+          "$digest  $file" | Set-Content "$file.sha256" -Encoding ascii
+          gh release create $tag $file "$file.sha256" --repo $repo --verify-tag --latest=false --title "BrimDeck Enhanced $version" --notes "Commit $env:GITHUB_SHA SHA256 $digest"
