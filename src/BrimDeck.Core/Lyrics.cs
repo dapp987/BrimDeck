@@ -532,6 +532,8 @@ public sealed partial class LyricsService : IDisposable
     public const string LocalSource = "本地歌词";
     // The lyric folders the user added (Settings › Music › Local lyrics); none in tests that do not set it.
     public LocalLyricsLibrary? Local { get; set; }
+    // Tests run a local Stream Deck server with its own cache, without touching Aeri's port or profile.
+    internal (int Port, string Root)? AeriEndpoint { get; init; }
     // Lyrics from the user's lyric folders for the track, read from their file. Untimed ones are returned too: the caller
     // uses them only when no timed lyrics are found elsewhere.
     public async Task<Lyrics?> FindLocalAsync(MediaTrack track, CancellationToken token)
@@ -551,7 +553,7 @@ public sealed partial class LyricsService : IDisposable
         // elsewhere and are shown only when there are none.
         var local = await FindLocalAsync(track, token);
         if (local is { Synced: true } || local is { Instrumental: true }) return local;
-        var found = await AeriLyrics.FindAsync(track, token) ?? await FindElsewhereAsync(track, token);
+        var found = await AeriLyrics.FindAsync(track, token, AeriEndpoint) ?? await FindElsewhereAsync(track, token);
         return local is not null && found.Lines.Count == 0 && !found.Instrumental ? local : found;
     }
     private async Task<Lyrics> FindElsewhereAsync(MediaTrack track, CancellationToken token)
