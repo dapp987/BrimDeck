@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const fs = require("node:fs");
 
-function page(youtube = true, enabled = true) {
+function page(youtube = true, enabled = true, site = "www.youtube.com") {
     const counts = { ticks: 0, queries: 0 }, listeners = new Map();
     const sent = [], events = {};
     let tick, time = 1000;
@@ -23,7 +23,7 @@ function page(youtube = true, enabled = true) {
     };
     const context = {
         chrome: { runtime: { id: "test", sendMessage: async m => sent.push(m) } },
-        location: new URL(youtube ? "https://www.youtube.com/watch?v=one" : "https://example.com"),
+        location: new URL(youtube ? "https://" + site + "/watch?v=one" : "https://example.com"),
         navigator: { mediaSession: { metadata: { title: "Demo", artist: "Test" } } },
         document, crypto, URL, TextEncoder,
         Date: { now: () => time },
@@ -177,4 +177,22 @@ test("YouTube idle skips timers and timeupdate scans, CC wakes paused heartbeat"
     assert.equal(p.sent.at(-1).active, false);
     p.advance();
     assert.equal(p.counts.ticks, 1);
+});
+
+test("Music gaps use explicit player signals without guessing from ordinary video titles", () => {
+    const p = page();
+    p.context.navigator.mediaSession.metadata.title = "Why music videos sound different";
+    assert.equal(p.advance().music, false);
+    p.context.navigator.mediaSession.metadata.title = "Demo (Official Music Video)";
+    assert.equal(p.advance().music, true);
+    p.context.navigator.mediaSession.metadata.title = "Demo";
+    const music = page(true, true, "music.youtube.com");
+    assert.equal(music.advance().music, true);
+    p.video.seeking = true;
+    p.events.seeking();
+    assert.equal(p.sent.at(-1).seeking, true);
+    p.video.seeking = false;
+    p.events.seeked();
+    assert.equal(p.sent.at(-1).seeking, false);
+    assert.ok(!JSON.stringify(p.sent).includes("music.youtube.com"));
 });

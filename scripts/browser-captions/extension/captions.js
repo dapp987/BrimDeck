@@ -2,6 +2,9 @@
     if (globalThis.brimCaptions) return;
     globalThis.brimCaptions = true;
     const youtube = /(^|\.)youtube\.com$/.test(location.hostname);
+    const musicSite = location.hostname === "music.youtube.com";
+    // Do not infer an artist by splitting the title or send the page address.
+    const officialMusic = /\bofficial\s+(?:music\s+video|audio|lyrics?\s+video)\b/i;
     const newId = () => crypto.getRandomValues(new Uint32Array(4)).join("-");
     const session = newId();
     let sequence = 0, media, source, current, previous, observed, timer;
@@ -109,8 +112,11 @@
                 .map(cue => cue.getCueAsHTML?.().textContent ?? cue.text).join(" ");
         }
         const metadata = navigator.mediaSession?.metadata;
+        const title = clean(metadata?.title || document.title.replace(/ - YouTube$/, "")).slice(0, 384);
         const fields = {
-            title: clean(metadata?.title || document.title.replace(/ - YouTube$/, "")).slice(0, 384),
+            title,
+            music: musicSite || video.tagName === "AUDIO" || (youtube && officialMusic.test(title)),
+            seeking: !!video.seeking,
             artist: clean(metadata?.artist).slice(0, 256),
             duration: Number.isFinite(video.duration) ? video.duration : 0,
             position: video.currentTime, paused: video.paused, active: true,
@@ -119,6 +125,7 @@
         if (!fields.title) return clear();
         if (previous && heartbeat !== true &&
             previous.title === fields.title && previous.artist === fields.artist &&
+            previous.music === fields.music && previous.seeking === fields.seeking &&
             previous.text === fields.text && previous.paused === fields.paused &&
             Math.abs(previous.position - fields.position) < 1) return;
         previous = fields;
