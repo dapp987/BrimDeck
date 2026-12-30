@@ -196,7 +196,7 @@ internal sealed partial class IslandNotice : Window
         bool part = PartOf(item) is not null;
         var effect = NoticeLevels.Effect(item.Level, item.Subdued, _deck.Collapsed.Style switch { CompactStyle.Notch => IslandForm.Notch, CompactStyle.Capsule => IslandForm.Capsule, _ => IslandForm.Line },
             item.Style?.Liquid, item.Style?.Light ?? true, item.Style?.EffectiveMotion);
-        bool quickFade = MotionAllowed && effect is NoticeEffect.Rebound or NoticeEffect.ReboundGlow && !part && !_deck.Frame.Across;
+        bool quickFade = item.Kind != AttentionKind.Track && MotionAllowed && effect is NoticeEffect.Rebound or NoticeEffect.ReboundGlow && !part && !_deck.Frame.Across;
         // The island sprang to this notice's width and the next one does not spring: it springs back first (SpringBackForNext).
         if (IsVisible && _reboundUsed && !part && !quickFade && (_leaving && _reboundPhase == ReboundPhase.Exit || !_leaving && _item is not null && _part is null))
         {
@@ -279,7 +279,7 @@ internal sealed partial class IslandNotice : Window
         // A picture of it that comes with this notice (ShowIslandPicture) takes the place of the one shown: cleared first, the
         // window showed its bare surface over the island for a frame, drawn while the backlight's pictures were made below.
         if (!(continuing && _reboundUsed && nextRebound) && _enterPicture is null) ClearReturnSnapshot();
-        bool relayout = !continuing || _reboundUsed || nextRebound;
+        bool relayout = !continuing || _reboundUsed || nextRebound || Track != null || _showcase != null;
         if (continuing && relayout)
         {
             // The next notice's rebound starts from the width this one shows, in the middle of its motion too.
@@ -291,6 +291,7 @@ internal sealed partial class IslandNotice : Window
             bool handoff = continuing && _reboundUsed && !nextRebound;
             Layout(preserveWidth: continuing && _reboundUsed);
             Dress();
+            MoveShowcase(_compactBounds, returning: false);
             if (_enterPicture is { } picture) { if (_reboundUsed) ShowIslandPicture(picture); else ClearReturnSnapshot(); }
             _enterPicture = null;
             if (_reboundUsed && Played == NoticeEffect.ReboundGlow)
@@ -378,6 +379,14 @@ internal sealed partial class IslandNotice : Window
         _item = item;
         // An update can precede the first Begin just like an icon callback. Begin will draw the latest item.
         if (_shape is null) return;
+        if (Track != null && _showcase != null && IsVisible)
+        {
+            var previous = _island;
+            previous.Offset(_stageRect.X, _stageRect.Y);
+            Refresh();
+            MoveShowcase(previous, returning: false);
+            return;
+        }
         NameHit();
         if (_reboundUsed)
         {
@@ -410,6 +419,7 @@ internal sealed partial class IslandNotice : Window
         if (reboundExit) { StartExitRebound(generation); return; }
         double fade = Soft.Enabled ? FadeOut : 0;
         if (fade <= 0) { Finish(reveal: true); return; }
+        MoveShowcase(_compactBounds, returning: true);
         _buttons.BeginAnimation(OpacityProperty, Fade(0, fade));
         _content.BeginAnimation(OpacityProperty, Fade(0, fade, () => { if (generation == _generation && _item is null) Finish(reveal: true); }));
     }
@@ -514,6 +524,8 @@ internal sealed partial class IslandNotice : Window
         PixelClip.SetWindow(_reboundContentSlot, null);
         AttachContentHost(false);
         _stage.Opacity = 0;
+        _showcase = null;
+        _stage.RenderTransform = Transform.Identity;
         // Hidden once the empty picture has reached the screen: hidden at the next render, before it was drawn, the window kept
         // the last notice's picture (in the rebound, the island's own content it springs back to), and the next notice showed it,
         // where the window then lay, for its first frame.
@@ -674,6 +686,14 @@ internal sealed partial class IslandNotice : Window
         _k = Form switch { IslandForm.Capsule => Math.Max(1, surface.Height) / IslandLiquid.DesignHeight, IslandForm.Notch => Math.Max(.5, _shape.BottomRadius / CollapsedLimits.NotchCorner), _ => Math.Max(.5, _deck.Scale) };
         double side = Form == IslandForm.Line ? 40 : 28, below = Form == IslandForm.Line ? 32 : 26;
         var monitor = _deck.MonitorBoundsDip;
+        _stage.RenderTransform = Transform.Identity;
+        _showcase = null;
+        _compactBounds = island;
+        if (Track is { } track && !_frame.Across && Form != IslandForm.Line)
+        {
+            (island, _showcase) = TrackShowcase(track, _deck.WorkDip, island, _shape.Scale, _shape.Inset);
+            island = Outward(island, scale, nearest: true);
+        }
         var slotPart = PartOf(_item);
         bool rebound = UsesRebound(Played, slotPart is not null);
         if (rebound && _deck.TemporaryNotice)
@@ -705,6 +725,7 @@ internal sealed partial class IslandNotice : Window
         }
         _returnLine = _deck.NoticeReturnLine is { } line
             ? Outward(new Rect(line.X, line.Y, line.Width, line.Height), scale, nearest: true) : null;
+        if (_showcase != null) stage.Union(_compactBounds);
         if (_returnLine is { } destination) stage.Union(destination);
         stage = Outward(stage, scale);
         stage.Intersect(new Rect(0, 0, Math.Max(1, monitor.Width), Math.Max(1, monitor.Height)));
@@ -983,7 +1004,8 @@ internal sealed partial class IslandNotice : Window
     private bool MotionAllowed => Soft.Enabled && !_look.HighContrast;
 
     // What the shown item plays on this island (NoticeLevels.Effect): a notice that shows beyond the rate limit plays as a plain one.
-    private NoticeEffect Played => _item is { } item
+    // A horizontal track animates both axes in MoveShowcase instead of the width-only spring.
+    private NoticeEffect Played => Track != null && !_frame.Across ? NoticeEffect.Still : _item is { } item
         ? NoticeLevels.Effect(item.Level, item.Subdued, Form, item.Style?.Liquid, item.Style?.Light ?? true, item.Style?.EffectiveMotion)
         : NoticeEffect.Still;
 
@@ -1738,6 +1760,11 @@ internal sealed partial class IslandNotice : Window
         }
         usedIcon = false; buttons = 0;
         if (_item is null || Form == IslandForm.Line) return 0;
+        if (_showcase != null && Track != null)
+        {
+            if (!measureOnly) ShowTrackRows(_showcase);
+            return _showcase.Width;
+        }
         // On a side edge the content stands upright across the island (IslandNotice.Column.cs). The rebound, which alone measures,
         // does not play there.
         if (_frame.Across) return measureOnly ? layoutWidth : BuildColumnContent(layoutWidth);
@@ -1857,7 +1884,7 @@ internal sealed partial class IslandNotice : Window
             move.BeginAnimation(TranslateTransform.XProperty, carry);
         };
         hold.Start();
-        _scrollStop = () => { stopped = true; hold.Stop(); move.BeginAnimation(TranslateTransform.XProperty, null); };
+        _scrollStop += () => { stopped = true; hold.Stop(); move.BeginAnimation(TranslateTransform.XProperty, null); };
     }
 
     // The notice's buttons at the right of the island, when the island shows any (NoticeActions.OnIsland: the panel opens on a click,

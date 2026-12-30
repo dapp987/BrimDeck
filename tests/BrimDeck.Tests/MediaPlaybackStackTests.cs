@@ -73,6 +73,19 @@ internal static class MediaPlaybackStackTests
         check("Held browser route between songs keeps panel focus and continues without counting as a new start",
             held && continued.Current == "chrome" && continued.Started is null);
 
+        var work = new DipRect(40, 0, 900, 700);
+        var row = new DipRect(400, 8, 170, 30);
+        var one = TrackNoticeLayout.Fit(row, work, 1, 14, 100, 18, false);
+        var two = TrackNoticeLayout.Fit(row, work, 1, 14, 320, 34, true);
+        var capped = TrackNoticeLayout.Fit(row with { X = 40 }, work, 1, 14, 1400, 34, true);
+        var small = TrackNoticeLayout.Fit(row, work with { Width = 280 }, 1, 14, 800, 34, true);
+        check("Standalone track notices size both rows to the work area and omit duplicate artists",
+            one.Width < two.Width && one.Height < two.Height && two.Width > 320 && two.Height > 34
+            && two.X + two.Width / 2 == row.X + row.Width / 2 && two.Y == row.Y
+            && capped.X >= work.X && capped.Width == 560 && small.Right <= 320 && small.X >= 40
+            && TrackNoticeLayout.Artist("One", " one ") == "" && TrackNoticeLayout.Artist("A", "  ") == ""
+            && TrackNoticeLayout.Artist("One - Two", " Three ") == "Three");
+
         var gate = new TrackNoticeGate();
         static MediaTrack Song(MediaState state, bool log = false) => new() { Title = "Song", State = state, IsNeteaseLog = log };
         gate.Arm(t0);
