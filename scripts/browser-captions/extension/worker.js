@@ -10,7 +10,8 @@ let port, idle, retryAt = 0;
 chrome.runtime.onMessage.addListener((frame, sender) => {
     if (!sender.tab || sender.frameId !== 0 || sender.id !== chrome.runtime.id || Date.now() < retryAt) return;
     if (!port) {
-        const connection = chrome.runtime.connectNative("org.brimdeck.captions");
+        const host = browser === "brave" ? "org.brimdeck.captions_brave" : "org.brimdeck.captions";
+        const connection = chrome.runtime.connectNative(host);
         connection.onDisconnect.addListener(() => {
             void chrome.runtime.lastError;
             if (port === connection) {

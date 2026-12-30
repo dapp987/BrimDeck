@@ -120,7 +120,7 @@ test("worker forwards top-level frames to a single local host and labels each Ch
             id: "test",
             onMessage: { addListener(fn) { receive = fn; } },
             connectNative(host) {
-                assert.equal(host, "org.brimdeck.captions");
+                assert.equal(host, brave ? "org.brimdeck.captions_brave" : "org.brimdeck.captions");
                 connections++;
                 return { onDisconnect: { addListener() {} }, postMessage: m => messages.push(m) };
             }

@@ -17,6 +17,8 @@ $extensionId = Read-Host 'BrimDeck Captions extension ID'
 
 The script publishes a framework-dependent .NET host under `%LOCALAPPDATA%\BrimDeck\Captions\<browser>` and registers the host for the current user and that extension ID. Repeat registration if the unpacked extension moves or its ID changes. To update, close the browser, run registration again, then reload the extension and page.
 
+Brave on Windows looks up hosts under the Chrome registry path. Choose `-Browser Brave` to register its separate host name, `org.brimdeck.captions_brave`. If you registered Brave before this change, run the updated registration script for Brave and reload the extension. Chrome can keep its own registration.
+
 To remove the bridge, remove the extension, close the browser and run `./scripts/browser-captions/Register.ps1 -Browser Chrome -Unregister` with the same browser name. This removes the registration. The published folder can then be deleted.
 
 ## Data and limits

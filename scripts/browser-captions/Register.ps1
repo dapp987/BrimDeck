@@ -14,9 +14,10 @@ $ErrorActionPreference = 'Stop'
 $vendor = switch ($Browser) {
     'Chrome' { 'Google\Chrome' }
     'Edge' { 'Microsoft\Edge' }
-    'Brave' { 'BraveSoftware\Brave-Browser' }
+    'Brave' { 'Google\Chrome' }
 }
-$name = 'org.brimdeck.captions'
+# Brave reads Chrome's Windows registry path. Keep each browser's extension allowlist separate.
+$name = if ($Browser -eq 'Brave') { 'org.brimdeck.captions_brave' } else { 'org.brimdeck.captions' }
 $key = "HKCU:\Software\$vendor\NativeMessagingHosts\$name"
 $folder = Join-Path $env:LOCALAPPDATA "BrimDeck\Captions\$Browser"
 $manifest = Join-Path $folder "$name.json"
