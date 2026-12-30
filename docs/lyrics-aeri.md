@@ -1,17 +1,17 @@
-# Aeri lyrics on Windows
+# Automatic Aeri lyrics on Windows
 
-1. In Aeri, enable **Settings → Window → Media controls** so Windows reports the track and timeline.
-2. For local cache matching, enable **Settings → Connections → Stream Deck**. This starts Aeri’s loopback remote control, which also lets other local programs control playback without authentication. Leave it off if that is undesirable. BrimDeck only reads the initial snapshot. Playlist access can stay off.
-3. Open the lyrics for a song in Aeri so a timed source can be cached. Select Aeri as the player in BrimDeck and enable lyrics on the music page or compact row.
+Select Aeri in BrimDeck and enable lyrics on the music page or choose lyrics as the compact music text. Aeri must expose its media controls to Windows. Leave Stream Deck off. This integration needs no connection to Aeri or changes to its code.
 
-Timed files in BrimDeck’s own lyric folders take precedence. For Aeri or ytm-rs sessions the fork compares title, artist and available duration against the current snapshot at `ws://127.0.0.1:26540`. It checks the matching video ID in `lyrics_custom` first and then `lyrics_cache` under `%APPDATA%\ytm-rs\data`. For portable installs, start BrimDeck with `YTM_DATA_DIR` set to the same data directory as Aeri.
+## How matching works
 
-The first usable timed source in cache order wins. Aeri’s selected provider, per-song offsets and translations are not in the snapshot. Word highlighting requires the word fragments to match the displayed text. Timing follows the Windows media timeline. Missing or damaged files, plain lyrics, an unavailable socket or a metadata mismatch leave BrimDeck’s existing lookup available.
+For an Aeri or ytm-rs session, BrimDeck uses the title, artists and duration from Windows to look for one matching song in Aeri’s local `history.db`. It reads the database in read-only mode. The matching video ID identifies the local lyric files in `lyrics_custom` and then `lyrics_cache`. The default data folder is `%APPDATA%\ytm-rs\data`. For a portable copy, start BrimDeck with `YTM_DATA_DIR` pointing to Aeri’s data folder.
 
-The adapter targets [Aeri’s snapshot](https://github.com/grapedjuice/aeri/blob/ba1c826/src/remote.rs) and [gzip cache](https://github.com/grapedjuice/aeri/blob/ba1c826/src/lyrics_cache.rs) at revision ba1c826. Synthetic tests cover cache identity, timing and invalid data. Live verification requires a running Aeri session with the optional connection enabled.
+BrimDeck’s own timed lyric files take precedence. If Aeri has no matching history entry, several versions match, or the database or timed cache is unavailable, the usual BrimDeck lookup remains available. If a new song has no cached lyrics, open its lyrics in Aeri. BrimDeck retries after 3 seconds and again 12 seconds later. Reselect the song if its cache appears later.
+
+The first usable timed source in cache order wins. Aeri’s selected provider, offsets and translations may differ. Word highlighting requires matching word fragments. Timing follows the Windows media timeline.
 
 ## Verification
 
-Run `dotnet run --project tests/BrimDeck.Tests` from the repository root. The Aeri tests use synthetic media, an ephemeral loopback WebSocket server, a temporary gzip cache and an in-memory HTTP provider. They verify that a later lookup can replace a cached fallback and that cancellation discards an incomplete snapshot. They do not start Aeri or exercise the Windows media session or the island’s retry timer.
+Run `dotnet run --project tests/BrimDeck.Tests` on Windows. The Aeri tests use synthetic fixtures. For a live check, compare the current line on a cached song during playback, pause and backward seek. Switch tracks while lyrics are loading and confirm that the earlier line clears.
 
-For a live check, play a track with timed lyrics already available in Aeri. Compare the current line during playback, after pausing and after seeking back. Switch tracks while the second track’s lyrics are loading and check that the previous line clears. The island retries after approximately 3 and 12 additional seconds when another provider answered first.
+Reference formats are [Aeri history](https://github.com/grapedjuice/aeri/blob/ba1c826/src/history.rs) and [gzip cache](https://github.com/grapedjuice/aeri/blob/ba1c826/src/lyrics_cache.rs).
