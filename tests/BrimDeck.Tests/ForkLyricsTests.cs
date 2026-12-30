@@ -7,6 +7,7 @@ internal static class ForkLyricsTests
 {
     public static async Task Run(string root, Action<string, bool> check)
     {
+        CompactLyricTests.Run(check);
         var track = new MediaTrack { Source = "Aeri", Title = "Demo", Artist = "Test", End = TimeSpan.FromSeconds(20) };
 
         var dir = Directory.CreateDirectory(Path.Combine(root, "lyrics_cache"));
