@@ -1,0 +1,38 @@
+# Browser captions on Windows
+
+The optional BrimDeck Captions extension mirrors the selected YouTube CC track as it appears, including automatic and creator captions. For another site, click the extension action to enable HTML5 subtitles or captions on that page until navigation. Choose a track in the player first. BrimDeck never changes the language or turns on CC.
+
+## Set up
+
+1. Build and run the lyrics fork. Enable lyrics in BrimDeck and select the browser as the media source. For the compact island, choose lyrics as the music text.
+2. In Chrome, Edge or Brave, open the extensions manager, enable developer mode and choose **Load unpacked**. Select `scripts/browser-captions/extension` in a stable checkout. Copy the 32-letter ID shown for BrimDeck Captions.
+3. From the repository root, run the following in PowerShell with the .NET 10 SDK installed. Substitute `Edge` or `Brave` for `Chrome` as appropriate.
+
+```powershell
+$extensionId = Read-Host 'BrimDeck Captions extension ID'
+./scripts/browser-captions/Register.ps1 -Browser Chrome -ExtensionId $extensionId
+```
+
+4. Reload the video page. On www.youtube.com or music.youtube.com the extension starts automatically. Turn on CC. For another site, click the extension on the page with the player. Only the top document is read.
+
+The script publishes a framework-dependent .NET host under `%LOCALAPPDATA%\BrimDeck\Captions\<browser>` and registers the host for the current user and that extension ID. Repeat registration if the unpacked extension moves or its ID changes. To update, close the browser, run registration again, then reload the extension and page.
+
+To remove the bridge, remove the extension, close the browser and run `./scripts/browser-captions/Register.ps1 -Browser Chrome -Unregister` with the same browser name. This removes the registration. The published folder can then be deleted.
+
+## Data and limits
+
+The native host sends the current line, title, artist, playback state, timing, browser name and random session and media identifiers over the local same-user pipe `BrimDeck.Lyrics.v1`. No page addresses, cookies or caption history are collected by the host. The bridge has no network service. Existing BrimDeck lyrics providers retain their own settings.
+
+A visible CC track can have an empty gap. Disabling CC or ending playback releases the caption source. Matching depends on Windows media metadata. Different titles, ambiguous tabs, browser timer throttling, hidden players, embedded frames, custom subtitle renderers and changes to YouTube markup can prevent matching. Only the current caption is available, without a full transcript or per-word timing.
+
+## Verify
+
+In PowerShell on Windows with Node.js and the .NET 10 SDK, run from the repository root.
+
+```powershell
+Set-Location scripts/browser-captions
+dotnet build host -c Test -p:DefineConstants=CAPTION_TEST
+node --test captions.test.cjs host.test.cjs
+```
+
+Tests simulate creator and rolling automatic captions, HTML5 track selection, gaps, pause, seek, navigation and browser routing. The native host test uses a separate Windows pipe, checks UTF-8 framing and reconnects after a disconnect. For a live check, compare the island with the selected track, then pause, seek backward, switch to 2× speed, disable CC and switch tabs. Confirm the previous line clears. Repeat with a different caption language and a second browser.
