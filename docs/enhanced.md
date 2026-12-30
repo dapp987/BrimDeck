@@ -1,0 +1,56 @@
+# BrimDeck Enhanced maintenance
+
+Enhanced can show available upstream releases. Its built-in updater cannot install the stock application. Keep the last working Enhanced ZIP and use the workflow below to bring owner changes into the fork.
+
+## Stage an owner update
+
+Use Windows x64, PowerShell 7.4 or later, Git, .NET 10 SDK and Node 24. Start in the repository root with a clean `fork/integration` checkout. Commit pending work on its own branch first. Check `git remote -v`. If `upstream` is missing, add it once.
+
+```powershell
+git remote add upstream https://github.com/MoFeng2223/BrimDeck.git
+```
+
+Staging runs the candidate's build and tests on this computer. Use a trusted checkout without publishing credentials. Review the incoming source before staging if you have doubts about upstream changes.
+
+```powershell
+git switch fork/integration
+git status --short
+./scripts/enhanced/Sync-Upstream.ps1
+```
+
+If the upstream tip is already included, there is nothing to apply. Otherwise the script creates a sibling worktree on a new `enhanced/sync-...` branch. Keep the printed path and branch name. Check the merge and its test output. Run the following in the original checkout, substituting the full tested commit ID. Only the last command advances integration.
+
+```powershell
+$tested = Read-Host 'Full verified candidate SHA'
+git log --oneline HEAD..$tested
+git diff --stat HEAD $tested
+git diff HEAD $tested -- scripts/enhanced src/BrimDeck.Core src/BrimDeck
+./scripts/enhanced/Sync-Upstream.ps1 -Apply $tested
+```
+
+### When staging stops
+
+- **Conflict** — In the candidate directory, inspect `git status`, resolve each conflicting file, stage the resolved paths and use `git merge --continue`. Preserve the updater guard, Aeri lookup and caption bridge.
+- **Failed checks** — Read the first failing log, fix the candidate and commit its changes. From the original checkout run `./scripts/enhanced/Sync-Upstream.ps1 -Resume (Read-Host 'Candidate branch')`. Review the new tested SHA before applying.
+- **Changed verification scripts** — Review changes to `scripts/enhanced` separately on the integration branch before staging again. Never bypass a missing check.
+- **Stale base or upstream** — Keep the old candidate for comparison and start a new staging run.
+- **Abandoned candidate** — Retain unresolved work for diagnosis. After successful integration, remove only a clean merged candidate with `git worktree remove <candidate-path>` and `git branch -d <candidate-branch>`.
+
+## Test and package locally
+
+Run each command from the same clean, reviewed commit. Stop on the first failure. The sync simulation uses disposable local repositories. The check script runs the Release build, core tests with a process-local en-US culture, media checks, hosted Windows tests and browser/host tests. See [workflow](agents/workflow.md) for registering a new regression check.
+
+```powershell
+./scripts/enhanced/Test-Sync-Upstream.ps1
+./scripts/enhanced/Test-Enhanced.ps1
+./scripts/enhanced/Pack-Enhanced.ps1
+```
+
+Keep the ZIP and checksum reported by the packager under `.artifacts/enhanced/`. These commands do not publish a release. Test the [lyrics](lyrics.md) on a cached Aeri song and a browser with CC enabled before replacing a known-good copy.
+
+## Upgrade and rollback
+
+1. Save the current ZIP, settings backup, app folder and the exact unpacked extension folder already loaded by the browser. Note the extension ID. Exit BrimDeck from the tray before switching builds.
+2. Extract the whole new ZIP to a separate directory. Follow `MULAI-DI-SINI.txt`. For an existing extension, copy the files inside `Captions/extension` into the same previously loaded folder. Keep that path even if the app moves. Reload the existing extension and tabs. For a host update, close the browser and run the new package’s `Captions/Register.ps1` with the same browser name and extension ID as before.
+3. If the smoke check fails, exit Enhanced, restore the earlier app and extension folders, register the earlier host with the same ID and reopen the previous build. Restore backed-up settings only if necessary. Keep the failed candidate and logs for diagnosis.
+4. For a source regression, create a repair branch from integration, revert the offending change there, and repeat checks before merging. Keep published history intact.
