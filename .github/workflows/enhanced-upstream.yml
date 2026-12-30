@@ -1,0 +1,62 @@
+name: Enhanced upstream check
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+  push:
+    branches: [fork/integration]
+permissions:
+  contents: read
+concurrency:
+  group: enhanced-upstream-check
+  cancel-in-progress: true
+jobs:
+  compare:
+    if: github.repository == 'dapp987/BrimDeck' && github.ref == 'refs/heads/fork/integration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      pending: ${{ steps.tip.outputs.pending }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: tip
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --no-recurse-submodules https://github.com/MoFeng2223/BrimDeck.git refs/heads/main
+          tip=$(git rev-parse FETCH_HEAD)
+          echo "Owner main $tip · fork $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(git merge-base HEAD "$tip")" != "$tip" ]; then
+            echo "pending=true" >> "$GITHUB_OUTPUT"
+            echo 'Upstream changes available. Stage and review locally before promotion.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+  simulate:
+    needs: compare
+    if: needs.compare.outputs.pending == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: fork/integration
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Simulate a merge in a disposable worktree
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Integration advanced. Retry the new tip.' }
+          git config --local user.name 'Enhanced merge check'
+          git config --local user.email 'merge-check@example.invalid'
+          git remote add upstream https://github.com/MoFeng2223/BrimDeck.git
+          ./scripts/enhanced/Sync-Upstream.ps1

@@ -31,3 +31,9 @@ $hash
 ```
 
 If Actions is unavailable, run the [local checks and packaging](enhanced.md) on the approved clean commit plus `./scripts/enhanced/Test-EnhancedAutomation.ps1`. Record the commit and digest, keep the ZIP local and retain the last working package. For a publishing failure, inspect any draft before retrying. Never move a published tag or overwrite its assets. Use a new version for corrections.
+
+## Upstream monitoring
+
+The read-only Enhanced upstream check compares the official main branch on every integration push. If a change is available, a fresh Windows runner attempts the staged merge and runs the fork suite without publishing credentials. A conflict or failed check leaves the deployed app untouched. Check the run summary for the compared commits. Repeat staging locally to review and promote a candidate. Never promote an external change blindly.
+
+GitHub only runs the daily schedule (02:17 UTC) when the workflow lives on the default branch. In this fork the schedule and manual dispatch are guarded to run only on fork/integration. When main remains the default, rely on the app's release notices and the local sync command. Keep the original main branch unmodified.
