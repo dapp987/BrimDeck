@@ -1,0 +1,123 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const vm = require("node:vm");
+const fs = require("node:fs");
+
+function page(youtube = true) {
+    const sent = [], events = {};
+    let tick, time = 1000;
+    const cc = { enabled: true, getAttribute() { return String(this.enabled); } };
+    const segments = [];
+    const video = { duration: 10, currentTime: 1, paused: false, textTracks: [], currentSrc: "private" };
+    const player = {
+        querySelector: s => s.includes("subtitles-button") ? cc : video,
+        querySelectorAll: () => segments
+    };
+    const document = {
+        title: "Demo - YouTube",
+        querySelector: s => s.includes("movie_player") ? player : video,
+        querySelectorAll: () => [video],
+        addEventListener: (key, fn) => events[key] = fn
+    };
+    const context = {
+        chrome: { runtime: { id: "test", sendMessage: async m => sent.push(m) } },
+        location: new URL(youtube ? "https://www.youtube.com/watch?v=one" : "https://example.com"),
+        navigator: { mediaSession: { metadata: { title: "Demo", artist: "Test" } } },
+        document, crypto, URL, TextEncoder,
+        Date: { now: () => time },
+        addEventListener: (key, fn) => events[key] = fn,
+        setInterval: fn => { tick = fn; return 1; }, clearInterval() {},
+        MutationObserver: class { observe() {} disconnect() {} }
+    };
+    vm.runInNewContext(fs.readFileSync(__dirname + "/extension/captions.js", "utf8"), context);
+    return { sent, video, segments, cc, events, context, advance(ms = 500) { time += ms; tick(); return sent.at(-1); } };
+}
+
+test("YouTube mirrors creator lines, rolling automatic segments, gaps and CC off", () => {
+    const p = page();
+    p.segments.push({ textContent: "A", getClientRects: () => [1] });
+    const first = p.advance();
+    assert.equal(first.text, "A");
+    assert.equal(first.active, true);
+    p.segments.push({ textContent: " B", getClientRects: () => [1] });
+    assert.equal(p.advance().text, "A B");
+    p.segments.length = 0;
+    const gap = p.advance();
+    assert.equal(gap.active, true);
+    assert.equal(gap.text, "");
+    p.cc.enabled = false;
+    assert.equal(p.advance().active, false);
+    assert.equal(JSON.stringify(p.sent).includes("private"), false);
+});
+
+test("HTML5 only reads showing subtitles, heartbeat while paused, seek, switch and shutdown", () => {
+    const p = page(false);
+    const track = { kind: "subtitles", mode: "showing", activeCues: [{ text: "A" }] };
+    p.video.textTracks.push({ kind: "captions", mode: "hidden", activeCues: [{ text: "ignore" }] }, track);
+    const first = p.advance();
+    assert.equal(first.text, "A");
+    p.video.paused = true;
+    const pause = p.advance();
+    assert.equal(pause.paused, true);
+    assert.equal(p.advance().sequence, pause.sequence + 1);
+    p.video.currentTime = 4;
+    track.activeCues = [{ text: "B" }];
+    assert.equal(p.advance().text, "B");
+    p.video.currentTime = 1;
+    track.activeCues = [{ text: "A" }];
+    assert.equal(p.advance().position, 1);
+    p.video.currentSrc = "new";
+    const next = p.advance();
+    assert.notEqual(next.media, first.media);
+    assert.equal(next.session, first.session);
+    assert.equal(p.sent.at(-2).active, false);
+    p.events.pagehide();
+    assert.equal(p.sent.at(-1).active, false);
+    assert.equal(track.mode, "showing");
+});
+
+test("YouTube navigation retires old media, suppresses old lines while seeking and keeps session sequence", () => {
+    const p = page();
+    p.segments.push({ textContent: "A", getClientRects: () => [1] });
+    const before = p.advance();
+    p.context.location.search = "?v=two";
+    p.video.seeking = true;
+    const after = p.advance();
+    assert.notEqual(after.media, before.media);
+    assert.equal(after.text, "");
+    assert.equal(p.sent.at(-2).active, false);
+    assert.equal(after.sequence, before.sequence + 2);
+    p.video.seeking = false;
+    p.events.seeked();
+    assert.equal(p.sent.at(-1).text, "A");
+    const last = p.sent.at(-1);
+    assert.equal(p.advance(450).sequence, last.sequence + 1);
+});
+
+test("worker forwards top-level frames to a single local host and labels each Chromium browser", () => {
+    for (const [userAgent, brave, name] of [["Chrome", false, "chrome"], ["Edg/123", false, "msedge"], ["Chrome", true, "brave"]]) {
+        const messages = [];
+        let receive, connections = 0;
+        const runtime = {
+            id: "test",
+            onMessage: { addListener(fn) { receive = fn; } },
+            connectNative(host) {
+                assert.equal(host, "org.brimdeck.captions");
+                connections++;
+                return { onDisconnect: { addListener() {} }, postMessage: m => messages.push(m) };
+            }
+        };
+        vm.runInNewContext(fs.readFileSync(__dirname + "/extension/worker.js", "utf8"), {
+            navigator: { userAgent, brave }, chrome: { runtime, action: { onClicked: { addListener() {} } } },
+            clearTimeout() {}, setTimeout() {}
+        });
+        const sender = { id: "test", tab: {}, frameId: 0 };
+        receive({ text: "A" }, { ...sender, frameId: 1 });
+        receive({ text: "B" }, sender);
+        receive({ active: false }, sender);
+        assert.equal(connections, 1);
+        assert.equal(messages.length, 2);
+        assert.equal(messages[0].browser, name);
+        assert.equal(messages[0].text, "B");
+    }
+});

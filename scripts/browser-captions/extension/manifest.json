@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "BrimDeck Captions",
+  "version": "1.0.0",
+  "description": "Mirror visible YouTube captions locally, or click to enable HTML5 captions on this page.",
+  "permissions": ["activeTab", "scripting", "nativeMessaging"],
+  "action": { "default_title": "Enable BrimDeck captions on this page" },
+  "background": { "service_worker": "worker.js" },
+  "content_scripts": [{
+    "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*"],
+    "js": ["captions.js"]
+  }]
+}
