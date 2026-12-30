@@ -1,0 +1,81 @@
+#requires -Version 7.4
+[CmdletBinding()]
+param()
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+
+# Require actual passing tests, so a merge cannot silently drop fork coverage.
+$requiredCore = @(
+    'An open WAL history resolves a later cache on retry'
+    'Ambiguous versions fall back even if only one has a cache'
+    'Missing heartbeat restores provider'
+    'Same-user caption pipe accepts fragmented frames after malformed input and stops'
+    'Enhanced reports upstream releases without installing stock updates'
+)
+$requiredBrowser = @(
+    'YouTube mirrors creator lines, rolling automatic segments, gaps and CC off'
+    'YouTube idle skips timers and timeupdate scans, CC wakes paused heartbeat'
+    'HTML5 excludes stale cues when Brave pauses or seeks exactly to their end'
+    'worker forwards top-level frames to a single local host and labels each Chromium browser'
+    'YouTube navigation retires old media, suppresses old lines while seeking and keeps session sequence'
+    'YouTube missing renderer releases the active cue even with CC enabled'
+    'HTML5 only reads showing subtitles, heartbeat while paused, seek, switch and shutdown'
+    'native host streams LF-delimited UTF8 frames and rejects invalid lengths'
+)
+
+function Assert-TestEvidence($Log, $Required, $Prefix) {
+    $lines = Get-Content -LiteralPath $Log
+    foreach ($name in $Required) {
+        if ($lines -cnotcontains "$Prefix$name") { throw "Missing pass for '$name' in $Log" }
+    }
+}
+
+Push-Location (Join-Path $PSScriptRoot '../..')
+try {
+    $commit = git rev-parse HEAD
+    $clean = !(git status --porcelain)
+    $logs = (New-Item -ItemType Directory -Path ".artifacts/enhanced/check-$([guid]::NewGuid().ToString('N'))").FullName
+    Write-Host "Enhanced verification logs in $logs"
+    $stamp = '.artifacts/enhanced/verified.txt'
+    'pending' | Set-Content $stamp
+    dotnet build BrimDeck.sln -c Release -v:q
+    # Upstream quota tests expect en-US formatting. Isolate it to the core test process.
+    $hook = New-Item -ItemType Directory -Path "$logs/culture"
+    '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>' |
+        Set-Content "$hook/TestCulture.csproj"
+    'using System.Globalization;
+    public class StartupHook {
+        public static void Initialize() { CultureInfo.DefaultThreadCurrentCulture = CultureInfo.GetCultureInfo("en-US"); }
+    }' | Set-Content "$hook/StartupHook.cs"
+    dotnet build "$hook/TestCulture.csproj" -c Release -v:q
+    $saved = $env:DOTNET_STARTUP_HOOKS
+    try {
+        $env:DOTNET_STARTUP_HOOKS = "$hook/bin/Release/net10.0/TestCulture.dll"
+        dotnet tests/BrimDeck.Tests/bin/Release/net10.0/BrimDeck.Tests.dll > "$logs/core.log"
+    } finally { $env:DOTNET_STARTUP_HOOKS = $saved }
+    Assert-TestEvidence "$logs/core.log" $requiredCore 'PASS: '
+    Get-Content "$logs/core.log" -Tail 1
+
+    dotnet run --project tests/BrimDeck.MediaTests -c Release --no-build > "$logs/media.log"
+    dotnet run --project tests/BrimDeck.WindowsTests -c Release --no-build -- --hosted > "$logs/windows.log"
+    foreach ($suite in 'media','windows') {
+        $summary = Get-Content "$logs/$suite.log" -Tail 1
+        if ($summary -notmatch '^[1-9]\d+ .*checks passed\.') { throw "Missing $suite results in $logs" }
+        Write-Host $summary
+    }
+
+    dotnet build scripts/browser-captions/host -c Test -p:DefineConstants=CAPTION_TEST -v:q
+    node --test --test-reporter=tap scripts/browser-captions/captions.test.cjs scripts/browser-captions/host.test.cjs > "$logs/browser.log"
+    $passed = Get-Content "$logs/browser.log" | Where-Object { $_ -cmatch '^ok \d+ - ' } |
+        ForEach-Object { $_ -replace '^ok \d+ - ', '' }
+    foreach ($name in $requiredBrowser) {
+        if ($passed -cnotcontains $name) { throw "Missing browser test '$name' in $logs" }
+    }
+    Get-Content "$logs/browser.log" -Tail 8
+
+    if ($clean -and (git rev-parse HEAD) -eq $commit -and !(git status --porcelain)) {
+        Set-Content $stamp $commit
+    } else {
+        Write-Warning 'Uncommitted or changing sources. Rerun on a clean commit before packaging.'
+    }
+} finally { Pop-Location }
