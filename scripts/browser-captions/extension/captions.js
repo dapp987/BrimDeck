@@ -5,6 +5,7 @@
     const newId = () => crypto.getRandomValues(new Uint32Array(4)).join("-");
     const session = newId();
     let sequence = 0, media, source, current, previous, observed, timer;
+    let lastSegments = new WeakMap(), staleSegments = new WeakMap(), seeking = false;
     const clean = text => text?.replace(/\s+/g, " ").trim() || "";
     const observer = new MutationObserver(sample);
 
@@ -38,6 +39,7 @@
         }
         const identity = youtube ? new URL(location.href).searchParams.get("v") || location.pathname : video?.currentSrc;
         if (current !== video || source !== identity) {
+            if (youtube) staleSegments = lastSegments;
             clear();
             current = video;
             source = identity;
@@ -47,9 +49,18 @@
         let text;
         if (youtube) {
             const cc = player.querySelector(".ytp-subtitles-button");
-            if (cc?.getAttribute("aria-pressed") !== "true") return clear();
-            text = [...player.querySelectorAll(".ytp-caption-segment")]
-                .filter(node => node.getClientRects().length)
+            if (!container || cc?.getAttribute("aria-pressed") !== "true") return clear();
+            // The SPA can leave the previous frame mounted across navigation or a seek.
+            // Rolling captions refresh one segment at a time, including on reused nodes.
+            if (video.seeking && !seeking) staleSegments = lastSegments;
+            seeking = video.seeking;
+            const segments = [...container.querySelectorAll(".ytp-caption-segment")];
+            lastSegments = new WeakMap(segments.map(node => [node, node.textContent]));
+            text = segments.filter(node => {
+                if (staleSegments.get(node) === node.textContent) return false;
+                staleSegments.delete(node);
+                return node.getClientRects().length;
+            })
                 .map(node => node.textContent).join(" ");
         } else {
             const track = showing(video);

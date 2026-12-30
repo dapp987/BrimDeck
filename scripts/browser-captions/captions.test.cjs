@@ -10,7 +10,8 @@ function page(youtube = true) {
     const segments = [];
     const video = { duration: 10, currentTime: 1, paused: false, textTracks: [], currentSrc: "private" };
     const player = {
-        querySelector: s => s.includes("subtitles-button") ? cc : video,
+        renderer: { querySelectorAll: () => segments },
+        querySelector: s => s.includes("subtitles-button") ? cc : s.includes("caption-window") ? player.renderer : video,
         querySelectorAll: () => segments
     };
     const document = {
@@ -30,7 +31,7 @@ function page(youtube = true) {
         MutationObserver: class { observe() {} disconnect() {} }
     };
     vm.runInNewContext(fs.readFileSync(__dirname + "/extension/captions.js", "utf8"), context);
-    return { sent, video, segments, cc, events, context, advance(ms = 500) { time += ms; tick(); return sent.at(-1); } };
+    return { sent, video, player, segments, cc, events, context, advance(ms = 500) { time += ms; tick(); return sent.at(-1); } };
 }
 
 test("YouTube mirrors creator lines, rolling automatic segments, gaps and CC off", () => {
@@ -81,17 +82,34 @@ test("YouTube navigation retires old media, suppresses old lines while seeking a
     p.segments.push({ textContent: "A", getClientRects: () => [1] });
     const before = p.advance();
     p.context.location.search = "?v=two";
-    p.video.seeking = true;
     const after = p.advance();
     assert.notEqual(after.media, before.media);
     assert.equal(after.text, "");
     assert.equal(p.sent.at(-2).active, false);
     assert.equal(after.sequence, before.sequence + 2);
-    p.video.seeking = false;
-    p.events.seeked();
-    assert.equal(p.sent.at(-1).text, "A");
+    assert.equal(p.advance().text, "");
+    p.segments[0].textContent = "B";
+    assert.equal(p.advance().text, "B");
     const last = p.sent.at(-1);
     assert.equal(p.advance(450).sequence, last.sequence + 1);
+    p.video.seeking = true;
+    p.events.seeking();
+    p.video.seeking = false;
+    p.events.seeked();
+    assert.equal(p.advance().text, "");
+    p.segments.push({ textContent: "A", getClientRects: () => [1] });
+    assert.equal(p.advance().text, "A");
+    p.segments[0] = { textContent: "B", getClientRects: () => [1] };
+    assert.equal(p.advance().text, "B A");
+});
+
+test("YouTube missing renderer releases the active cue even with CC enabled", () => {
+    const p = page();
+    p.segments.push({ textContent: "A", getClientRects: () => [1] });
+    assert.equal(p.advance().text, "A");
+    p.player.renderer = null;
+    assert.equal(p.advance().active, false);
+    assert.equal(p.advance().text, "");
 });
 
 test("worker forwards top-level frames to a single local host and labels each Chromium browser", () => {
