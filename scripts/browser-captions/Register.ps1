@@ -49,4 +49,3 @@ $json = @{
 [IO.File]::WriteAllText($manifest, $json, [Text.UTF8Encoding]::new($false))
 if (!$existing) { New-Item -Path $key -Force | Out-Null }
 Set-Item -LiteralPath $key -Value $manifest
-
