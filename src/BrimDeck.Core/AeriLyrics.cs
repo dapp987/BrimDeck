@@ -1,17 +1,13 @@
 using System.IO.Compression;
-using System.Net.WebSockets;
-using System.Text;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace BrimDeck.Core;
 
-// Aeri publishes the video ID only through its optional local Stream Deck interface.
-// Read one snapshot per lookup. Neither the socket nor the cache is a playback clock.
 public static class AeriLyrics
 {
     public const string Source = "Aeri";
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
-    private sealed record Snapshot(string? Id, string? Title, string? Artist, long Duration);
     private sealed record Entry(int Version, string? VideoId, LyricSet? Set);
     private sealed record LyricSet(Song?[]? Sources);
     private sealed record Song(string? Sync, Line?[]? Lines);
@@ -41,47 +37,26 @@ public static class AeriLyrics
     private static bool Matches(string app) =>
         Path.GetFileName(app).ToLowerInvariant() is "ytm-rs" or "ytm-rs.exe" or "aeri" or "aeri.exe";
 
-    internal static async Task<Lyrics?> FindAsync(MediaTrack track, CancellationToken token, (int Port, string Root)? endpoint)
+    internal static async Task<Lyrics?> FindAsync(MediaTrack track, CancellationToken token, string? dataDirectory)
     {
-        if (!IsAeri(track) || track.State == MediaState.Stopped) return null;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromMilliseconds(900));
-        try
+        if (!OperatingSystem.IsWindows() || !IsAeri(track) || track.State == MediaState.Stopped ||
+            string.IsNullOrWhiteSpace(track.Title) || string.IsNullOrWhiteSpace(track.Artist) || track.Duration <= TimeSpan.Zero)
+            return null;
+        string root = dataDirectory ?? Environment.GetEnvironmentVariable("YTM_DATA_DIR")
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ytm-rs", "data");
+        var result = await Task.Run(() =>
         {
-            using var socket = new ClientWebSocket();
-            socket.Options.Proxy = null;
-            await socket.ConnectAsync(new Uri($"ws://127.0.0.1:{endpoint?.Port ?? 26540}"), timeout.Token).ConfigureAwait(false);
-            var buffer = new byte[128 * 1024];
-            int length = 0;
-            while (length < buffer.Length)
-            {
-                var part = await socket.ReceiveAsync(buffer.AsMemory(length), timeout.Token).ConfigureAwait(false);
-                if (part.MessageType != WebSocketMessageType.Text) return null;
-                length += part.Count;
-                if (!part.EndOfMessage) continue;
-                string root = endpoint?.Root ?? Environment.GetEnvironmentVariable("YTM_DATA_DIR")
-                    ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ytm-rs", "data");
-                var result = Read(track, Encoding.UTF8.GetString(buffer, 0, length), root);
-                timeout.Token.ThrowIfCancellationRequested();
-                return result;
-            }
-        }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
-        catch (WebSocketException) { token.ThrowIfCancellationRequested(); }
-        return null;
+            string? id = AeriHistory.Match(Path.Combine(root, "history.db"), track, token);
+            token.ThrowIfCancellationRequested();
+            return id == null ? null : ReadCache(root, id);
+        }, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        return result;
     }
 
-    internal static Lyrics? Read(MediaTrack track, string snapshot, string root)
+    internal static Lyrics? ReadCache(string root, string id)
     {
-        Snapshot? current;
-        try { current = JsonSerializer.Deserialize<Snapshot>(snapshot, Json); }
-        catch (JsonException) { return null; }
-        if (current?.Id is not { Length: > 0 and <= 32 } id || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-' && c != '_')
-            || string.IsNullOrWhiteSpace(track.Title) || current.Title?.Trim() != track.Title.Trim()
-            || current.Artist?.Trim() != track.Artist.Trim()
-            || current.Duration > 0 && track.Duration > TimeSpan.Zero && Math.Abs(current.Duration - track.Duration.TotalSeconds) > 2)
-            return null;
-
+        if (id.Length is 0 or > 32 || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-' && c != '_')) return null;
         return Load(Path.Combine(root, "lyrics_custom", id + ".json.gz"), id, true)
             ?? Load(Path.Combine(root, "lyrics_cache", id + "-0.json.gz"), id, false)
             ?? Load(Path.Combine(root, "lyrics_cache", id + "-1.json.gz"), id, false);

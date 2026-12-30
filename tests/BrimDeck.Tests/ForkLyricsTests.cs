@@ -1,9 +1,5 @@
 using System.Net;
-using System.Net.WebSockets;
-using System.Text;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.Logging;
+using System.Runtime.InteropServices;
 using BrimDeck.Core;
 using System.IO.Compression;
 
@@ -12,28 +8,24 @@ internal static class ForkLyricsTests
     public static async Task Run(string root, Action<string, bool> check)
     {
         var track = new MediaTrack { Source = "Aeri", Title = "Demo", Artist = "Test", End = TimeSpan.FromSeconds(20) };
-        const string snapshot = """{"id":"demo","title":"Demo","artist":"Test","duration":20}""";
+
         var dir = Directory.CreateDirectory(Path.Combine(root, "lyrics_cache"));
         using (var gzip = new GZipStream(File.Create(Path.Combine(dir.FullName, "demo-0.json.gz")), CompressionMode.Compress))
         using (var writer = new StreamWriter(gzip))
             writer.Write("""{"version":2,"video_id":"demo","set":{"sources":[{"sync":"None","lines":[]},{"sync":"Line","lines":[{"start":1000,"dur":2000,"text":"A"},{"start":4000,"dur":2000,"text":"B"}]}]}}""");
-        var lyrics = AeriLyrics.Read(track, snapshot, root);
-        check("Aeri cache matches active song and respects millisecond boundaries",
+        var lyrics = AeriLyrics.ReadCache(root, "demo");
+        check("Aeri cache respects millisecond boundaries",
             lyrics != null && lyrics.At(1).Current == "A" && lyrics.At(3).Current == "♪" && lyrics.At(4).Current == "B"
-            && lyrics.At(6).Current == "♪" && lyrics.At(1.5).Current == "A"
-            && AeriLyrics.Read(track with { Title = "Next" }, snapshot, root) == null);
+            && lyrics.At(6).Current == "♪" && lyrics.At(1.5).Current == "A");
         var paused = track with { State = MediaState.Paused, ReportedPosition = TimeSpan.FromSeconds(1) };
         var later = paused.PositionAt.AddSeconds(1.5);
         check("Aeri follows pause, double speed and seek on the media timeline",
             lyrics!.At(paused, later).Current == "A" &&
             lyrics.At(paused with { State = MediaState.Playing, Rate = 2 }, later).Current == "B" &&
             lyrics.At(paused, later).Current == "A");
-        check("Aeri only accepts its Windows session and matching metadata",
+        check("Aeri only accepts its Windows session",
             AeriLyrics.IsAeri(track with { Source = "", AppId = @"C:\Apps\ytm-rs.exe" }) &&
-            !AeriLyrics.IsAeri(track with { Source = "NotAeri" }) &&
-            AeriLyrics.Read(track with { Artist = "Other" }, snapshot, root) == null &&
-            AeriLyrics.Read(track with { End = TimeSpan.FromSeconds(50) }, snapshot, root) == null &&
-            AeriLyrics.Read(track, "{", root) == null);
+            !AeriLyrics.IsAeri(track with { Source = "NotAeri" }));
         var custom = Directory.CreateDirectory(Path.Combine(root, "lyrics_custom"));
         string path = Path.Combine(custom.FullName, "demo.json.gz");
         void Save(string json)
@@ -44,17 +36,17 @@ internal static class ForkLyricsTests
         }
         const string words = """{"version":1,"video_id":"demo","set":{"sources":[{"sync":"Word","lines":[{"start":1000,"dur":2000,"text":"C D","parts":[{"start":1000,"dur":500,"text":"C ","bg":false},{"start":1500,"dur":1500,"text":"D","bg":false}]}]}]}}""";
         Save(words);
-        var selected = AeriLyrics.Read(track, snapshot, root);
+        var selected = AeriLyrics.ReadCache(root, "demo");
         check("Aeri custom lyrics take priority and keep aligned word timing",
             selected?.At(1).Current == "C D" && selected.Lines[0].Words is [{ Count: 2 }, { Time: 1.5, Duration: 1.5 }]);
         Save(words.Replace("demo", "wrong"));
-        check("Aeri skips mismatched custom cache IDs", AeriLyrics.Read(track, snapshot, root)?.At(1).Current == "A");
+        check("Aeri skips mismatched custom cache IDs", AeriLyrics.ReadCache(root, "demo")?.At(1).Current == "A");
         File.WriteAllText(path, "broken");
-        check("Aeri skips broken custom gzip", AeriLyrics.Read(track, snapshot, root)?.At(1).Current == "A");
+        check("Aeri skips broken custom gzip", AeriLyrics.ReadCache(root, "demo")?.At(1).Current == "A");
         File.Delete(Path.Combine(dir.FullName, "demo-0.json.gz"));
         Save(words.Replace("Word", "None"));
-        check("Untimed Aeri data leaves the usual providers available", AeriLyrics.Read(track, snapshot, root) == null);
-        await StreamDeck(root, check);
+        check("Untimed Aeri data leaves the usual providers available", AeriLyrics.ReadCache(root, "demo") == null);
+        if (OperatingSystem.IsWindows()) await History(root, check);
     }
 
     private sealed class Fallback : HttpMessageHandler
@@ -68,63 +60,61 @@ internal static class ForkLyricsTests
         }
     }
 
-    private static async Task StreamDeck(string root, Action<string, bool> check)
+    [DllImport("winsqlite3", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int sqlite3_open16([MarshalAs(UnmanagedType.LPWStr)] string path, out IntPtr db);
+    [DllImport("winsqlite3", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int sqlite3_exec(IntPtr db, [MarshalAs(UnmanagedType.LPUTF8Str)] string sql, IntPtr callback, IntPtr arg, IntPtr error);
+    [DllImport("winsqlite3", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int sqlite3_close(IntPtr db);
+
+    private static async Task History(string root, Action<string, bool> check)
     {
-        var builder = WebApplication.CreateSlimBuilder();
-        builder.Logging.ClearProviders();
-        builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
-        await using var server = builder.Build();
-        server.UseWebSockets();
-        byte[] frame = Encoding.UTF8.GetBytes("""{"id":"late","title":"Demo","artist":"Test","duration":20,"position":1,"playing":true,"up_next":[]}""");
-        int holdNext = 0;
-        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        server.Run(async context =>
-        {
-            using var socket = await context.WebSockets.AcceptWebSocketAsync();
-            await socket.SendAsync(frame.AsMemory(0, 10), WebSocketMessageType.Text, false, context.RequestAborted);
-            if (Volatile.Read(ref holdNext) != 0)
-            {
-                waiting.TrySetResult();
-                await release.Task.WaitAsync(context.RequestAborted);
-            }
-            await socket.SendAsync(frame.AsMemory(10), WebSocketMessageType.Text, true, context.RequestAborted);
-            var closed = new byte[1];
-            try { await socket.ReceiveAsync(closed.AsMemory(), context.RequestAborted); }
-            catch (WebSocketException) { } // The reader disposes the connection after the snapshot.
-        });
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await server.StartAsync(timeout.Token);
         using var http = new HttpClient(new Fallback());
-        using var service = new LyricsService(http) { AeriEndpoint = (new Uri(server.Urls.Single()).Port, root) };
+        using var service = new LyricsService(http) { AeriDataDirectory = root };
         var track = new MediaTrack
         {
             AppId = @"C:\Apps\ytm-rs.exe", Source = "ytm-rs", Title = "Demo", Artist = "Test",
             State = MediaState.Playing, End = TimeSpan.FromSeconds(20)
         };
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         async Task<string> Line(MediaTrack session) => (await service.FindAsync(session, true, timeout.Token)).At(1).Current;
-        check("Stream Deck with no matching cache falls back", await Line(track) == "Fallback");
-        using (var gzip = new GZipStream(File.Create(Path.Combine(root, "lyrics_cache", "late-1.json.gz")), CompressionMode.Compress))
-        using (var writer = new StreamWriter(gzip))
-            writer.Write("""{"version":2,"video_id":"late","set":{"sources":[{"sync":"Line","lines":[{"start":1000,"dur":2000,"text":"A"}]}]}}""");
-        check("A fragmented Stream Deck snapshot picks up a later cache on retry", await Line(track) == "A");
-        check("An earlier snapshot cannot supply a different track", await Line(track with { Title = "Next" }) != "A");
-        check("Stopped and unrelated sessions bypass Stream Deck", await Line(track with { State = MediaState.Stopped }) == "Fallback"
-            && await Line(track with { Source = "Other", AppId = "player.exe" }) == "Fallback");
-        Volatile.Write(ref holdNext, 1);
-        using var switched = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-        var previous = service.FindAsync(track, true, switched.Token);
-        bool cancelled = false;
+        var file = Path.Combine(root, "history.db");
+        check("Missing Aeri history falls back without creating a database", await Line(track) == "Fallback" && !File.Exists(file));
+        if (sqlite3_open16(file, out var db) != 0) throw new IOException("Cannot open test history");
         try
         {
-            await waiting.Task.WaitAsync(timeout.Token);
-            switched.Cancel();
-            await previous;
+            void Write(string sql)
+            {
+                if (sqlite3_exec(db, sql, 0, 0, 0) != 0) throw new IOException("Cannot seed test history");
+            }
+            Write("""
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE songs(id TEXT PRIMARY KEY, title TEXT NOT NULL, length_ms INTEGER);
+                CREATE TABLE song_artists(song_id TEXT NOT NULL, pos INTEGER NOT NULL, name TEXT NOT NULL, PRIMARY KEY(song_id,pos));
+                INSERT INTO songs VALUES('late','Demo',20000),('other','Demo',30000);
+                INSERT INTO song_artists VALUES('late',0,'Test'),('other',0,'Test');
+                """);
+            check("Aeri history without cached lyrics falls back", await Line(track) == "Fallback");
+            using (var gzip = new GZipStream(File.Create(Path.Combine(root, "lyrics_cache", "late-1.json.gz")), CompressionMode.Compress))
+            using (var writer = new StreamWriter(gzip))
+                writer.Write("""{"version":2,"video_id":"late","set":{"sources":[{"sync":"Line","lines":[{"start":1000,"dur":2000,"text":"A"}]}]}}""");
+            check("An open WAL history resolves a later cache on retry", await Line(track) == "A");
+            check("A different track, artist or duration cannot reuse the previous lyrics",
+                await Line(track with { Title = "Next" }) != "A" && await Line(track with { Artist = "Other" }) != "A"
+                && await Line(track with { End = TimeSpan.Zero }) != "A");
+            check("Stopped and unrelated sessions bypass Aeri", await Line(track with { State = MediaState.Stopped }) == "Fallback"
+                && await Line(track with { Source = "Other", AppId = "player.exe" }) == "Fallback");
+            Write("UPDATE songs SET length_ms = 20000 WHERE id='other'");
+            check("Ambiguous versions fall back even if only one has a cache", await Line(track) == "Fallback");
+            Write("INSERT INTO song_artists VALUES('late',1,'Étoile'); UPDATE songs SET title='O''Brien' WHERE id='late'");
+            check("Aeri matches ordered artist names and literal punctuation",
+                await Line(track with { Title = "O'Brien", Artist = "Test, Étoile" }) == "A"
+                && await Line(track with { Title = "O'Brien", Artist = "Étoile, Test" }) != "A");
+            bool cancelled = false;
+            try { await service.FindAsync(track, true, new CancellationToken(true)); }
+            catch (OperationCanceledException) { cancelled = true; }
+            check("Cancelled Aeri requests do not return stale data", cancelled);
         }
-        catch (OperationCanceledException) when (!timeout.IsCancellationRequested) { cancelled = true; }
-        finally { release.TrySetResult(); }
-        check("Changing tracks cancels an incomplete Stream Deck snapshot", cancelled);
-        await server.StopAsync(timeout.Token);
-        check("Unavailable Stream Deck leaves the normal provider available", await Line(track) == "Fallback");
+        finally { sqlite3_close(db); }
     }
 }
