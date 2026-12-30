@@ -30,7 +30,7 @@ public sealed class SteadyRanking(double relative, double margin, double fall)
     public IReadOnlyList<string> Step(IReadOnlyList<(string Id, double Value)> entries, double elapsed, bool hold = false)
     {
         double keep = Fall > 0 ? Math.Exp(-Math.Max(0, elapsed) / Fall) : 0;
-        var next = new Dictionary<string, double>();
+        var next = new Dictionary<string, double>(entries.Count);
         foreach (var (id, value) in entries)
         {
             if (next.ContainsKey(id)) continue;
@@ -38,12 +38,18 @@ public sealed class SteadyRanking(double relative, double margin, double fall)
         }
         _levels = next;
 
-        var result = _order.Where(next.ContainsKey).ToList();
-        var seen = result.ToHashSet();
-        bool known = seen.Count > 0;
-        var arrivals = entries.Select((entry, index) => (entry, index)).Where(item => seen.Add(item.entry.Id))
-            .OrderByDescending(item => item.entry.Value).ThenBy(item => item.index).Select(item => item.entry.Id);
-        result.AddRange(arrivals);
+        var result = new List<string>(next.Count);
+        foreach (string id in _order) if (next.ContainsKey(id)) result.Add(id);
+        bool known = result.Count > 0;
+        // Both lists contain unique IDs. Most readings retain every current app, so only build
+        // the arrival set and sort new rows if some current ID is missing from the retained order.
+        if (result.Count < next.Count)
+        {
+            var seen = result.ToHashSet();
+            var arrivals = entries.Select((entry, index) => (entry, index)).Where(item => seen.Add(item.entry.Id))
+                .OrderByDescending(item => item.entry.Value).ThenBy(item => item.index).Select(item => item.entry.Id);
+            result.AddRange(arrivals);
+        }
         // Arrivals are placed even under a hold when there was no list before.
         if (!hold || !known)
         {
@@ -70,7 +76,7 @@ public sealed class SteadyRanking(double relative, double margin, double fall)
     // The samples in the order this ranking settles on.
     public IReadOnlyList<ProcessSample> Arrange(IReadOnlyList<ProcessSample> samples, Func<ProcessSample, double> value, double elapsed, bool hold)
     {
-        var byId = new Dictionary<string, ProcessSample>(StringComparer.OrdinalIgnoreCase);
+        var byId = new Dictionary<string, ProcessSample>(samples.Count, StringComparer.OrdinalIgnoreCase);
         foreach (var sample in samples) byId.TryAdd(sample.Id, sample);
         return Step(samples.Select(sample => (sample.Id, value(sample))).ToList(), elapsed, hold).Select(id => byId[id]).ToList();
     }

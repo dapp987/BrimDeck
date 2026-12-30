@@ -13,6 +13,32 @@ internal static class IdleCostTests
             && !carousel.StretchAt(0).Moving && !carousel.StretchAt(carousel.GlideEnd).Moving
             && carousel.Shift(0) == 0 && carousel.Shift(carousel.GlideEnd) == -carousel.Travel);
         Readings(check);
+        ProcessRankings(check);
+    }
+
+    private static void ProcessRankings(Action<string, bool> check)
+    {
+        // The monitor lists the same apps across most readings, even when a different one takes the lead.
+        const int count = 200, readings = 64;
+        var apps = Enumerable.Range(0, count).Select(i => new ProcessSample(i, "App", 0, 1, $"app{i}.exe")).ToList();
+        var busy = apps.Select(app => app with { CpuPercent = 90 }).ToArray();
+        var ranking = SteadyRanking.Cpu();
+        IReadOnlyList<ProcessSample> Read() => ranking.Arrange(apps, static app => app.CpuPercent, 2, hold: false);
+        var first = Read();
+        bool correct = true;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < readings; i++)
+        {
+            int index = count - 1 - i;
+            apps[index] = busy[index];
+            var result = Read();
+            correct &= result.Count == count && result[0] == busy[index];
+            apps[index] = first[index];
+        }
+        long bytes = (GC.GetAllocatedBytesForCurrentThread() - before) / readings;
+        Console.WriteLine($"Monitor ranking allocated {bytes} B per 200 apps");
+        check("Monitor ranking keeps changing leads under 24 KiB per 200 apps",
+            correct && first[0].Pid == 0 && first[^1].Pid == count - 1 && bytes < 24 * 1024);
     }
 
     private static void Readings(Action<string, bool> check)
