@@ -67,6 +67,21 @@ public sealed class BrowserCaptions
         }
     }
 
+    // Raised on the pipe thread after publishing a valid, active frame. A reader
+    // can sleep between caption sessions without polling a browser with CC off.
+    public event Action? Wake;
+
+    public bool HasLiveSamples(DateTimeOffset now)
+    {
+        long oldest = now.ToUnixTimeMilliseconds() - LifetimeMs;
+        lock (_latest)
+        {
+            foreach (var sample in _latest.Values)
+                if (sample.Active && sample.At >= oldest) return true;
+            return false;
+        }
+    }
+
     public void Receive(ReadOnlySpan<byte> json, DateTimeOffset now)
     {
         if (json.Length is 0 or > 8192) return;
@@ -98,6 +113,7 @@ public sealed class BrowserCaptions
             // Keep the sequence number of a closed session to reject late arrivals.
             _latest[key] = sample.Active ? sample : sample with { Text = "", Title = "", Artist = "" };
         }
+        if (sample.Active) Wake?.Invoke();
     }
 
     // null means use the regular lyrics provider. An empty caption is a deliberate gap.

@@ -17,7 +17,14 @@ internal static class BrowserCaptionTests
                 duration = 20, position, paused, active, text });
             captions.Receive(bytes, now);
         }
+        int wakes = 0;
+        captions.Wake += () => Interlocked.Increment(ref wakes);
+        captions.Receive("invalid"u8, now);
+        Send(0, 1, "", active: false);
+        check("Idle browser and disabled captions do not wake the UI", wakes == 0 && !captions.HasLiveSamples(now));
         Send(1, 1, "A");
+        Send(1, 1, "duplicate");
+        check("Only a fresh active browser frame wakes idle readers", wakes == 1 && captions.HasLiveSamples(now));
         check("Browser CC follows matching playback at 2x", captions.Current(song, now.AddMilliseconds(500)) == "A");
         check("Browser CC cannot follow another player or media", captions.Current(song with { AppId = "MSEdge" }, now) == null
             && captions.Current(song with { Title = "Next" }, now) == null);
@@ -39,10 +46,12 @@ internal static class BrowserCaptionTests
         Send(7, 1, "old", true);
         check("Previous generation cannot replay", captions.Current(seek, now) == "new");
         Send(8, 1, "", true, "two", false);
+        check("Disabling CC lets readers sleep", !captions.HasLiveSamples(now));
         check("CC disabled restores provider", captions.Current(seek, now) == null);
         Send(9, 1, "old", true, "two", age: 3000);
         check("Expired message ignored", captions.Current(seek, now) == null);
         Send(10, 1, "fresh", true, "two");
+        check("Disconnected caption readers sleep after the last heartbeat", !captions.HasLiveSamples(now.AddMilliseconds(1601)));
         check("Missing heartbeat restores provider", captions.Current(seek, now.AddSeconds(3)) == null);
         Send(11, 1, "fresh", true, "two");
 
