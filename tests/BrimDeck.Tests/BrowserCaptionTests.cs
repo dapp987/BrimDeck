@@ -49,10 +49,20 @@ internal static class BrowserCaptionTests
         check("New session requires fresh browser data", captions.Current(seek, now, now.ToUnixTimeMilliseconds() + 1) == null);
         Send(1, 1, "duplicate", true, session: "other");
         check("Ambiguous tabs fall back", captions.Current(seek, now) == null);
+        var brave = new BrowserCaptions();
+        brave.Receive(JsonSerializer.SerializeToUtf8Bytes(new { browser = "brave", session = "tab", media = "one", sequence = 1,
+            at = now.ToUnixTimeMilliseconds(), title = "Demo", artist = "Test", duration = 20, position = 1, paused = true,
+            active = true, text = "HTML" }), now);
+        check("Brave matches browser and profile app IDs without absorbing other players",
+            brave.Current(seek with { AppId = "Brave" }, now) == "HTML"
+            && brave.Current(seek with { AppId = "brave.exe" }, now) == "HTML"
+            && brave.Current(seek with { AppId = "Brave.UserData.Profile1" }, now) == "HTML"
+            && brave.Current(seek with { AppId = "Brave.Music.exe" }, now) == null
+            && brave.Current(seek with { AppId = "NotBrave.UserData.Profile1" }, now) == null);
         if (!OperatingSystem.IsWindows()) return;
 
         var receiver = new BrowserCaptions();
-        string name = "BrimDeck.Tests." + Guid.NewGuid().ToString("N");
+        string name = "BrimDeck.Lyrics.QA." + Guid.NewGuid().ToString("N");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var listener = receiver.ListenAsync(name, timeout.Token);
         using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", name, System.IO.Pipes.PipeDirection.Out,

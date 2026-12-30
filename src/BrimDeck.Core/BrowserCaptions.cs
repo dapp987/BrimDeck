@@ -16,6 +16,9 @@ public sealed class BrowserCaptions
     public static string? Player(MediaTrack? track)
     {
         if (track is null) return null;
+        // Chromium can append profile components to the Windows app ID.
+        if (track.AppId.StartsWith("Brave.", StringComparison.OrdinalIgnoreCase)
+            && !track.AppId.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return "brave";
         string name = MediaAppTarget.ProcessName(track.AppId).ToLowerInvariant();
         if (name is "chrome" or "msedge" or "brave") return name;
         return track.Source switch { "Google Chrome" => "chrome", "Microsoft Edge" => "msedge", "Brave" => "brave", _ => null };
