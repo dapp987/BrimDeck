@@ -2,9 +2,13 @@
 
 The optional BrimDeck Captions extension mirrors the selected YouTube CC track as it appears, including automatic and creator captions. For another site, click the extension action to enable HTML5 subtitles or captions on that page until navigation. Choose a track in the player first. BrimDeck never changes the language or turns on CC.
 
-## Set up
+## Portable package
 
-1. Build and run the lyrics fork. Enable lyrics in BrimDeck and select the browser as the media source. For the compact island, choose lyrics as the music text.
+Use the included `MULAI-DI-SINI.txt` and `Captions/Register.ps1` for a new portable install. This script uses the packaged host. When upgrading, preserve the exact folder already loaded in the browser, including when it lives outside the app directory. Back up its files and copy the new extension files into that same folder. Reload the existing extension and its tabs. Loading a new path can change its ID. See [Enhanced maintenance](enhanced.md) for rollback.
+
+## Set up from source
+
+1. Run BrimDeck Enhanced. Enable lyrics in BrimDeck and select the browser as the media source. For the compact island, choose lyrics as the music text.
 2. In Chrome, Edge or Brave, open the extensions manager, enable developer mode and choose **Load unpacked**. Select `scripts/browser-captions/extension` in a stable checkout. Copy the 32-letter ID shown for BrimDeck Captions.
 3. From the repository root, run the following in PowerShell with the .NET 10 SDK installed. Substitute `Edge` or `Brave` for `Chrome` as appropriate.
 

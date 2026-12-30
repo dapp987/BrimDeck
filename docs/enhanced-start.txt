@@ -1,0 +1,14 @@
+﻿BrimDeck Enhanced • Windows x64
+
+1. Ekstrak seluruh ZIP ke folder tetap. Keluar dari BrimDeck versi standar lewat tray sebelum menjalankan BrimDeck.exe di folder ini. Aplikasi dapat memakai pengaturan BrimDeck yang sudah ada.
+2. Aktifkan lirik di halaman Music. Untuk tampilan ringkas, pilih Lyrics sebagai Music text. Pilih sesi pemutar yang sesuai.
+3. Pilih Aeri di BrimDeck. Media controls Aeri harus tersedia di Windows. Stream Deck boleh tetap mati. BrimDeck membaca history.db secara otomatis dan mencari lirik dari cache Aeri. Jika belum tersedia, buka lirik di Aeri.
+4. Untuk pemasangan ekstensi baru di Brave, Edge atau Chrome, buka halaman Extensions, aktifkan Developer mode, pilih Load unpacked dan arahkan ke Captions\extension. Salin ID ekstensi. Dari PowerShell di folder BrimDeck.exe jalankan
+
+   .\Captions\Register.ps1 -Browser Brave -ExtensionId (Read-Host 'ID ekstensi')
+
+   Ganti Brave dengan Edge atau Chrome bila perlu. Paket sudah menyertakan host dan runtime. Registrasi ini mengubah HKCU untuk pengguna saat ini. Muat ulang tab YouTube dan aktifkan CC. Untuk situs HTML5 lain, aktifkan subtitle lalu klik ikon ekstensi pada halaman itu.
+5. Untuk melepas, hapus ekstensi, tutup browser dan jalankan .\Captions\Register.ps1 -Browser Brave -Unregister dengan nama browser yang sama.
+6. Pembaruan resmi tetap bisa diperiksa. Gunakan paket Enhanced baru untuk memperbarui aplikasi. Simpan ZIP sebelumnya dan cadangkan folder lama. Tutup aplikasi sebelum mengganti versi. Pertahankan lokasi folder ekstensi yang sudah dimuat browser. Salin berkas dari Captions\extension ke lokasi lama, lalu muat ulang ekstensi dan tab. Jangan menambahkan salinan kedua. Jika perlu memulihkan versi sebelumnya, kembalikan folder aplikasi dan ekstensi dari cadangan, lalu daftarkan kembali host lama dengan ID yang sama. Panduan lengkap ada di docs/enhanced.md di repo.
+
+Batasan: CC yang dimatikan, renderer khusus, frame tertanam, metadata berbeda atau tab yang tidak bisa dibedakan dapat membuat subtitle tidak terbaca. Integrasi Aeri bergantung pada satu kecocokan judul, artis, durasi di history.db dan cache bertanda waktu. Lirik lokal tetap diprioritaskan.
