@@ -54,3 +54,23 @@ Keep the ZIP and checksum reported by the packager under `.artifacts/enhanced/`.
 2. Extract the whole new ZIP to a separate directory. Follow `MULAI-DI-SINI.txt`. For an existing extension, copy the files inside `Captions/extension` into the same previously loaded folder. Keep that path even if the app moves. Reload the existing extension and tabs. For a host update, close the browser and run the new package’s `Captions/Register.ps1` with the same browser name and extension ID as before.
 3. If the smoke check fails, exit Enhanced, restore the earlier app and extension folders, register the earlier host with the same ID and reopen the previous build. Restore backed-up settings only if necessary. Keep the failed candidate and logs for diagnosis.
 4. For a source regression, create a repair branch from integration, revert the offending change there, and repeat checks before merging. Keep published history intact.
+
+## Fork release channel
+
+See [release automation](enhanced-automation.md). A portable package with a `BrimDeck.enhanced` marker checks dapp987/BrimDeck for newer stable Enhanced packages on the regular check schedule. Original releases remain informational. Only an explicit Enhanced release tag publishes a package. Local, unversioned builds carry 0.0.0. Assign an unused version to a verified build before a local release.
+
+To apply an Enhanced update, exit BrimDeck, open PowerShell 7.4 or later outside its installation directory, then run the included script from its existing path. Keep the installation at a fixed location outside Program Files. The example assumes a folder named BrimDeck-Enhanced under your local Programs directory.
+
+```powershell
+$dir = Join-Path $env:LOCALAPPDATA 'Programs/BrimDeck-Enhanced'
+& "$dir/Update-Enhanced.ps1" -WhatIf
+& "$dir/Update-Enhanced.ps1"
+```
+
+The updater selects a stable Enhanced tag, verifies the exact asset URL and SHA-256 from GitHub and checks the portable file list before switching directories. A sibling backup keeps the previous copy and extra files. Move personal extras manually if needed. Keep the package and manifest together. After upgrading, launch BrimDeck.exe, reload the unpacked extension and repeat host registration if its executable changed. For a rollback, exit the app and supply the printed backup path.
+
+```powershell
+& "$dir/Update-Enhanced.ps1" -Rollback (Read-Host 'Previous backup directory')
+```
+
+The same script in `scripts/enhanced` accepts an explicit `-Directory` plus `-Package` and `-Sha256` from a trusted local build. It supports migration of an older Lyrics portable that already contains the caption bridge. Keep settings backups separately. Neither the portable update nor rollback replaces the settings directory.
