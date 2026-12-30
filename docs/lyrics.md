@@ -28,7 +28,10 @@ If Git reports conflicts, review both sides, especially the provider lookup and 
 ```powershell
 dotnet build BrimDeck.sln -c Release
 dotnet run --project tests/BrimDeck.Tests -c Release
-node --test scripts/browser-captions/captions.test.cjs scripts/browser-captions/host.test.cjs
+Push-Location scripts/browser-captions
+dotnet build host -c Test -p:DefineConstants=CAPTION_TEST
+node --test captions.test.cjs host.test.cjs
+Pop-Location
 ```
 
 Check one Aeri song and both kinds of YouTube CC. Pause, seek backward, change playback rate and switch tabs or tracks. Turn CC off and confirm the previous caption disappears. Repeat after disconnecting the host. A stock upstream binary omits the fork changes. Keep a backup of the branch and rebuild your fork for each update.
