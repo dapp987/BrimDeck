@@ -551,7 +551,7 @@ public sealed partial class LyricsService : IDisposable
         // elsewhere and are shown only when there are none.
         var local = await FindLocalAsync(track, token);
         if (local is { Synced: true } || local is { Instrumental: true }) return local;
-        var found = await FindElsewhereAsync(track, token);
+        var found = await AeriLyrics.FindAsync(track, token) ?? await FindElsewhereAsync(track, token);
         return local is not null && found.Lines.Count == 0 && !found.Instrumental ? local : found;
     }
     private async Task<Lyrics> FindElsewhereAsync(MediaTrack track, CancellationToken token)
