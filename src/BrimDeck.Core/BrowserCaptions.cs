@@ -7,7 +7,8 @@ namespace BrimDeck.Core;
 public sealed class BrowserCaptions
 {
     private sealed record Sample(string Browser, string Session, string Media, long Sequence, long At, string Title,
-        string Artist, double Duration, double Position, bool Paused, bool Active, string Text);
+        string Artist, double Duration, double Position, bool Paused, bool Active, string Text, bool Music = false, bool Seeking = false);
+    public readonly record struct Cue(string Text, string Media, bool Music, bool Seeking);
     private const int LifetimeMs = 1600;
     private readonly Dictionary<(string, string), Sample> _latest = [];
     private readonly Queue<(string Browser, string Session, string Media)> _retired = new();
@@ -117,12 +118,15 @@ public sealed class BrowserCaptions
     }
 
     // null means use the regular lyrics provider. An empty caption is a deliberate gap.
-    public string? Current(MediaTrack track, DateTimeOffset now, long since = 0)
+    public string? Current(MediaTrack track, DateTimeOffset now, long since = 0) => Match(track, now, since)?.Text;
+
+    // Resolve text and presentation hints in one pass. Never borrow a flag from another tab.
+    public Cue? Match(MediaTrack track, DateTimeOffset now, long since = 0)
     {
         if (track.State is not (MediaState.Playing or MediaState.Paused) || Player(track) is not { } player
             || string.IsNullOrWhiteSpace(track.Title)) return null;
         long time = now.ToUnixTimeMilliseconds();
-        string? match = null;
+        Cue? match = null;
         lock (_latest)
         {
             foreach (var (key, sample) in _latest)
@@ -138,7 +142,7 @@ public sealed class BrowserCaptions
                 double elapsed = track.Advancing ? (time - sample.At) / 1000d * track.Rate : 0;
                 if (track.HasTimeline && Math.Abs(track.Position(now).TotalSeconds - sample.Position - elapsed) > 1.25) continue;
                 if (match is not null) return null; // Indistinguishable tabs.
-                match = sample.Text.Trim();
+                match = new Cue(sample.Text.Trim(), sample.Media, sample.Music, sample.Seeking);
             }
         }
         return match;

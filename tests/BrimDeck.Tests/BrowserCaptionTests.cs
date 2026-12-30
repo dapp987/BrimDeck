@@ -17,6 +17,20 @@ internal static class BrowserCaptionTests
                 duration = 20, position, paused, active, text });
             captions.Receive(bytes, now);
         }
+        var hinted = new BrowserCaptions();
+        void Hint(int sequence, string media, bool music, bool seeking = false) =>
+            hinted.Receive(JsonSerializer.SerializeToUtf8Bytes(new { browser = "chrome", session = "tab", media, sequence,
+                at = now.ToUnixTimeMilliseconds(), title = "Demo", artist = "Test", duration = 20, position = 1,
+                paused = false, active = true, text = "", music, seeking }), now);
+        Hint(1, "music", true);
+        var musicGap = hinted.Match(song, now);
+        Hint(2, "video", false, true);
+        Hint(3, "music", true);
+        check("Browser music hints follow only the matching media generation",
+            musicGap is { Music: true, Text: "", Media: "music", Seeking: false } &&
+            hinted.Match(song, now) is { Music: false, Media: "video", Seeking: true } &&
+            hinted.Match(song with { Title = "Other" }, now) is null &&
+            hinted.Match(song, now.AddSeconds(2)) is null);
         int wakes = 0;
         captions.Wake += () => Interlocked.Increment(ref wakes);
         captions.Receive("invalid"u8, now);
@@ -25,6 +39,7 @@ internal static class BrowserCaptionTests
         Send(1, 1, "A");
         Send(1, 1, "duplicate");
         check("Only a fresh active browser frame wakes idle readers", wakes == 1 && captions.HasLiveSamples(now));
+        check("Legacy caption frames remain video by default", captions.Match(song, now) is { Music: false, Seeking: false });
         check("Browser CC follows matching playback at 2x", captions.Current(song, now.AddMilliseconds(500)) == "A");
         check("Browser CC cannot follow another player or media", captions.Current(song with { AppId = "MSEdge" }, now) == null
             && captions.Current(song with { Title = "Next" }, now) == null);

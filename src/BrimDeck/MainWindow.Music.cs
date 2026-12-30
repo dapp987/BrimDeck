@@ -268,6 +268,18 @@ public partial class MainWindow
         }
         // A new song scrolls its title again, even one of the same name.
         if (changedSong) _compactTitleRested = null;
+        if (changedSong || track is null or { State: MediaState.Stopped })
+        {
+            _compactGap.Reset();
+            _gapTimer?.Stop();
+            _lyricHold = new();
+        }
+        else if (old is { HasTimeline: true } && track.HasTimeline &&
+                 Math.Abs((track.Position(now) - old.Position(now)).TotalSeconds) > .5)
+        {
+            _compactGap.Seek();
+            _lyricHold = new();
+        }
         if (changedSong)
         {
             _seeking = false; _seekTrack = null;
@@ -1824,7 +1836,7 @@ public partial class MainWindow
         bool same = track is not null && track.Id == _mediaTrack?.Id && SameMediaSong(track, _mediaTrack);
         // A deliberate short seek backwards must also be able to return to the preceding line.
         var request = same && media is not null ? _seekPreview.Begin(track!, value, DateTimeOffset.UtcNow) : null;
-        if (request is not null) _lyricHold = new();
+        if (request is not null) { _lyricHold = new(); _compactGap.Seek(); }
         ClearSeekPreview(instant: false);
         // The pointer is still over the bar: the lyrics follow the song from here rather than looking at lines under it, until
         // the pointer moves along the bar again.
@@ -2012,12 +2024,13 @@ public partial class MainWindow
         {
             if (CompactLyrics) _compactLyricDirty = true;
         }
-        else if (CompactLyrics && !_trackInPart && !PausedHides(PausedMusicHide.Text) && _compactLyric != currentLine)
+        else if (CompactLyrics && !_trackInPart && !PausedHides(PausedMusicHide.Text)
+            && CompactCue(track, currentLine) is var cue && _compactLyric != cue)
         {
-            _compactLyric = currentLine;
+            _compactLyric = cue;
             // A new line scrolls again, also a line that comes back later in the song.
             _compactTitleRested = null;
-            string compactText = CompactLyricText(track, currentLine);
+            string compactText = cue.Length > 0 ? cue : TrackCaption(track);
             // A lyric that follows its line computes its exact wanted width first: if the width slot didn't change we
             // update _compactMarquee.Text in place; if it changed we resize directly via FitCompactToContent so the row
             // is rebuilt once at the new width instead of twice (once at the old width, then again at the new width).
@@ -2027,7 +2040,7 @@ public partial class MainWindow
             {
                 if (!TextFollowsLength)
                 {
-                    _compactMarquee.Text = compactText;
+                    SetCompactLine(_compactMarquee, compactText);
                 }
                 else if (_compactFollowSpec.Ready)
                 {
@@ -2041,7 +2054,7 @@ public partial class MainWindow
                     if (Math.Abs(newWanted - _compactWanted) <= .5 && (!f.HasQuotaStrip || Math.Abs(newSlot - _compactTextSlot) <= .5))
                     {
                         _compactTextSlot = newSlot;
-                        _compactMarquee.Text = compactText;
+                        SetCompactLine(_compactMarquee, compactText);
                     }
                     else
                     {
@@ -2052,7 +2065,7 @@ public partial class MainWindow
                         if (Equals(Collapsed.Surface, before) && _compactMarquee is not null)
                         {
                             _compactTextSlot = newSlot;
-                            _compactMarquee.Text = compactText;
+                            SetCompactLine(_compactMarquee, compactText);
                         }
                     }
                 }
@@ -2063,7 +2076,7 @@ public partial class MainWindow
         // The collapsed row's lyric lights each character up as it is sung (Karaoke), like the page's line; a row
         // showing anything else (its title, an instrumental's caption) stays whole and fades nothing.
         bool compactKaraoke = !_expanded && CompactLyrics && !PausedHides(PausedMusicHide.Text)
-            && CompactLyricText(track, currentLine) == currentLine
+            && !_trackInPart && _compactLyric == currentLine
             && _compactMarquee is not null && _compactMarquee.Text == currentLine;
         _karaokeCompact = compactKaraoke && words is not null;
         if (!_expanded && _compactMarquee is not null) _compactMarquee.Karaoke(compactKaraoke ? words : null, compactKaraoke ? Animated(sweep) : default);
@@ -2186,27 +2199,10 @@ public partial class MainWindow
     // The drawn width of a collapsed line, in the face and size MusicMarquee draws it with.
     private double CompactTextWidth(string text, double size) => text.Length == 0 ? 0
         : CompactText.Width(text, Fonts.Face(UiFontRole.Panel, FontWeights.Normal), size, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-    // The width the lyric's room is made for: the line's own, or, for a line that a longer one replaces within BriefLine
-    // seconds, the room the surface already has, up to what that next line needs. The surface followed every line, so a short
-    // line between two longer ones (or the note shown for a pause) drew it in and, a moment later, out again; now it stays
-    // for that moment and goes straight to the width of the line after. Decided once, when the line comes on show.
-    private const double BriefLine = 3;
-    private (string Text, double Size) _lyricRoomFor;
-    private double _lyricRoom;
     private double LyricRoomWidth(string text, double size)
     {
         double own = CompactTextWidth(text, size);
-        if (_lyricRoomFor == (text, size)) return Math.Max(own, _lyricRoom);
-        double room = own;
-        if (own < _lyricRoom && _lyricRoomFor.Size == size && CompactLyrics && !_trackInPart && text.Length > 0 && text == _compactLyric
-            && _seekPreview.Pending is null && _mediaTrack is { State: MediaState.Playing } track
-            && NextLyric(track, DateTimeOffset.UtcNow) is { } next && next.In <= BriefLine)
-        {
-            double coming = CompactTextWidth(next.Text, size);
-            if (coming > own) room = Math.Min(_lyricRoom, coming);
-        }
-        _lyricRoomFor = (text, size); _lyricRoom = room;
-        return room;
+        return CompactTextMode == CompactMusicText.Lyrics ? _compactGap.Room(own, size) : own;
     }
     // The most content the middle text may widen the surface to: the widest the style may be on this monitor (the screen, or the
     // work area for the capsule, as when its width is set by hand), less the surface's insets.
@@ -2235,19 +2231,45 @@ public partial class MainWindow
         var mode = CompactTextMode;
         if (mode == CompactMusicText.None) return "";
         if (mode == CompactMusicText.Title) return TrackCaption(track);
-        _compactLyric = CurrentLyrics(track).Current;
-        return CompactLyricText(track, _compactLyric);
+        _compactLyric = CompactCue(track, CurrentLyrics(track).Current);
+        return _compactLyric.Length > 0 ? _compactLyric : TrackCaption(track);
     }
-    // The collapsed lyric: the line, or the title / status without one, and for an instrumental when chosen (DeckSettings.MusicInstrumentalTitle).
-    // A song no lyrics were found for shows its title, not "No lyrics": the row then still says what is playing. The
-    // instrumental's choice comes first, as an instrumental's line is "♪" (Lyrics.At), never empty.
-    private string CompactLyricText(MediaTrack track, string line)
+
+    private readonly CompactLyricGap _compactGap = new();
+    private DispatcherTimer? _gapTimer;
+
+    private string CompactCue(MediaTrack track, string line)
     {
-        if (Settings.MusicInstrumentalTitle && _lyrics.Instrumental) return TrackCaption(track);
-        if (line.Length > 0) return line;
-        if (_browserCaption is not null) return TrackCaption(track);
-        if (_lyricsState != MusicLyricsState.None && LyricsStatusLabel is { Length: > 0 } status) return status;
-        return TrackCaption(track);
+        bool browser = _browserCaption is not null;
+        if (!browser && (_lyrics.Instrumental || (!track.IsQqMusic && line.Length == 0)))
+        {
+            _gapTimer?.Stop();
+            _compactGap.Reset();
+            return _lyrics.Instrumental && !Settings.MusicInstrumentalTitle ? "♪" : "";
+        }
+        long now = Environment.TickCount64;
+        string? cue = _compactGap.Show(line, now, browser, !browser || BrowserMusic,
+            browser ? BrowserMedia : null, _seekPreview.Pending is not null || (browser && BrowserSeeking));
+        // Paused sessions do not tick. Wake once at the deadline, even if no new frame arrives.
+        long remaining = _compactGap.Remaining(now);
+        if (remaining == 0) _gapTimer?.Stop();
+        else if (_gapTimer?.IsEnabled != true)
+        {
+            _gapTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(remaining), DispatcherPriority.Background,
+                (_, _) => { _gapTimer?.Stop(); UpdateMusicPosition(); }, Dispatcher);
+            _gapTimer.Interval = TimeSpan.FromMilliseconds(remaining);
+            _gapTimer.Start();
+        }
+        return cue ?? "";
+    }
+
+    private void SetCompactLine(MusicMarquee title, string text)
+    {
+        if (title.Text == text) return;
+        title.Text = text;
+        if (Animates && CompactTextMode == CompactMusicText.Lyrics && !_expanded)
+            title.BeginAnimation(OpacityProperty, new DoubleAnimation(.55, 1, TimeSpan.FromMilliseconds(Soft.Quick))
+                { EasingFunction = Soft.Out, FillBehavior = FillBehavior.Stop });
     }
     // Right after a song change the player has not said yet where the new song is: it says so (TimelinePending), or its timeline
     // went away with the previous song and the page still keeps the bar's room for it (MusicTimelineHold), in any player and
@@ -2552,7 +2574,7 @@ public partial class MainWindow
                     case CompactPart.Monitor: _compactStrip = previousStrip; _stripCarousel = previousStripCarousel; break;
                     case CompactPart.Music:
                         _compactMarquee = previousMarquee;
-                        if (previousMarquee is not null && previousMarquee.Text != text) previousMarquee.Text = text;
+                        if (previousMarquee is not null) SetCompactLine(previousMarquee, text);
                         break;
                 }
                 var margin = old.Element.Margin;
@@ -2889,6 +2911,7 @@ public partial class MainWindow
     private void DisposeMusic()
     {
         CloseSourceMenu(); StopMusicTicks(); RowFrames.Stop(this); _lyricTurn?.Stop(); _albumWaitTimer?.Stop(); _lyricsWaitTimer?.Stop(); _timelineHoldEnd?.Stop();
+        _gapTimer?.Stop();
         ObserveCaptions(false);
         _lyricsRequest?.Cancel(); _app.MediaChanged -= MediaChanged;
         if (_audioEventMedia is not null) { _audioEventMedia.AudioResumed -= OnAudioResumed; _audioEventMedia = null; }

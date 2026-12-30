@@ -35,7 +35,11 @@ public partial class MainWindow
     private BrowserCaptions? _captions;
     private DispatcherTimer? _captionTick;
     private int _captionAwake;
-    private string? _browserCaption;
+    private BrowserCaptions.Cue? _browserCue;
+    private string? _browserCaption => _browserCue?.Text;
+    private bool BrowserMusic => _browserCue?.Music == true;
+    private string? BrowserMedia => _browserCue?.Media;
+    private bool BrowserSeeking => _browserCue?.Seeking == true;
     private long _captionsSince;
 
     // Leave provider lookups running so that turning off CC can restore their result immediately.
@@ -51,7 +55,7 @@ public partial class MainWindow
             }
             Interlocked.Exchange(ref _captionAwake, 0);
             _captions = null;
-            _browserCaption = null;
+            _browserCue = null;
             return;
         }
         if (_captions is null)
@@ -61,7 +65,7 @@ public partial class MainWindow
             if (_captions.HasLiveSamples(DateTimeOffset.UtcNow)) WakeCaptions();
         }
         _captionsSince = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        _browserCaption = null;
+        _browserCue = null;
     }
 
     // Coalesce bursts from all tabs. Only the first frame after idle posts UI work.
@@ -84,8 +88,9 @@ public partial class MainWindow
 
     private void TickCaptions()
     {
-        RefreshCaption();
-        if (_captions is not { } source || source.HasLiveSamples(DateTimeOffset.UtcNow)) return;
+        var now = DateTimeOffset.UtcNow;
+        RefreshCaption(now);
+        if (_captions is not { } source || source.HasLiveSamples(now)) return;
         _captionTick?.Stop();
         Interlocked.Exchange(ref _captionAwake, 0);
         // A pipe write can race the last tick, before the wake flag was released.
@@ -94,12 +99,12 @@ public partial class MainWindow
 
     private void RefreshCaption(DateTimeOffset? at = null)
     {
-        string? next = _mediaTrack is { } track && _providerLyrics.Source != LyricsService.LocalSource
+        var next = _mediaTrack is { } track && _providerLyrics.Source != LyricsService.LocalSource
             && _seekPreview.Pending is null && string.IsNullOrWhiteSpace(track.EmbeddedLyrics)
-            ? _captions?.Current(track, at ?? DateTimeOffset.UtcNow, _captionsSince) : null;
-        if (next == _browserCaption) return;
+            ? _captions?.Match(track, at ?? DateTimeOffset.UtcNow, _captionsSince) : null;
+        if (next == _browserCue) return;
         bool changedForm = next is null || _browserCaption is null;
-        _browserCaption = next;
+        _browserCue = next;
         if (!changedForm) { UpdateMusicPosition(); return; }
         _seekPreviewAt = null;
         _musicRenderKey = "";
