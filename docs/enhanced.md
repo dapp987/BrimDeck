@@ -48,7 +48,7 @@ Run each command from the same clean, reviewed commit. Stop on the first failure
 
 Keep the ZIP and checksum reported by the packager under `.artifacts/enhanced/`. These commands do not publish a release. Test the [lyrics](lyrics.md) on a cached Aeri song and a browser with CC enabled before replacing a known-good copy.
 
-## Upgrade and rollback
+## Manual upgrade and rollback
 
 1. Save the current ZIP, settings backup, app folder and the exact unpacked extension folder already loaded by the browser. Note the extension ID. Exit BrimDeck from the tray before switching builds.
 2. Extract the whole new ZIP to a separate directory. Follow `MULAI-DI-SINI.txt`. For an existing extension, copy the files inside `Captions/extension` into the same previously loaded folder. Keep that path even if the app moves. Reload the existing extension and tabs. For a host update, close the browser and run the new package’s `Captions/Register.ps1` with the same browser name and extension ID as before.
@@ -59,7 +59,13 @@ Keep the ZIP and checksum reported by the packager under `.artifacts/enhanced/`.
 
 See [release automation](enhanced-automation.md). A portable package with a `BrimDeck.enhanced` marker checks dapp987/BrimDeck for newer stable Enhanced packages on the regular check schedule. Original releases remain informational. Only an explicit Enhanced release tag publishes a package. Local, unversioned builds carry 0.0.0. Assign an unused version to a verified build before a local release.
 
-To apply an Enhanced update, exit BrimDeck, open PowerShell 7.4 or later outside its installation directory, then run the included script from its existing path. Keep the installation at a fixed location outside Program Files. The example assumes a folder named BrimDeck-Enhanced under your local Programs directory.
+### Apply a stable Enhanced release
+
+Keep the installation at a fixed, writable local path outside Program Files. Back up your settings, exit BrimDeck from the tray and double-click `Update-Enhanced.cmd` beside `BrimDeck.exe`. It runs PowerShell 7.4 or later from `Program Files\PowerShell\7` with your usual permissions and script policy. If blocked, use the [manual steps](#manual-upgrade-and-rollback) with a [verified ZIP](enhanced-automation.md#verify-or-recover). Avoid elevation or changing security settings.
+
+The launcher checks for a newer stable Enhanced build and downloads it on this invocation only. It checks the GitHub asset address, upload status, size (up to 1 GiB), SHA-256 digest, expanded size (up to 3 GiB), portable manifest and version before switching folders. Keep the printed backup path. A failed verification leaves the installed files untouched and may leave a sibling staging folder for inspection.
+
+For a preview or a custom PowerShell installation, open PowerShell 7.4 or later outside the application folder. The example assumes a folder named BrimDeck-Enhanced under your local Programs directory.
 
 ```powershell
 $dir = Join-Path $env:LOCALAPPDATA 'Programs/BrimDeck-Enhanced'
@@ -67,7 +73,7 @@ $dir = Join-Path $env:LOCALAPPDATA 'Programs/BrimDeck-Enhanced'
 & "$dir/Update-Enhanced.ps1"
 ```
 
-The updater selects a stable Enhanced tag, verifies the exact asset URL and SHA-256 from GitHub and checks the portable file list before switching directories. A sibling backup keeps the previous copy and extra files. Move personal extras manually if needed. Keep the package and manifest together. After upgrading, launch BrimDeck.exe, reload the unpacked extension and repeat host registration if its executable changed. For a rollback, exit the app and supply the printed backup path.
+A sibling backup keeps the previous copy and extra files. Move personal extras manually if needed. Keep the package and manifest together. After upgrading, launch BrimDeck.exe, reload the existing extension and tabs, and repeat registration with the same browser and ID if the host executable changed. The updater leaves browser registration and external extension directories untouched. Refresh those copies as in the manual steps above. For a rollback, exit the app and supply the printed backup path.
 
 ```powershell
 & "$dir/Update-Enhanced.ps1" -Rollback (Read-Host 'Previous backup directory')
