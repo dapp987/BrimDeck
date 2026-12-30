@@ -6,6 +6,9 @@ $PSNativeCommandUseErrorActionPreference = $true
 
 # Require actual passing tests, so a merge cannot silently drop fork coverage.
 $requiredCore = @(
+    'Standalone track notices size both rows to the work area and omit duplicate artists'
+    'Browser music hints follow only the matching media generation'
+    'Compact lyrics retain brief gaps and steady room without stale cues'
     'An open WAL history resolves a later cache on retry'
     'Ambiguous versions fall back even if only one has a cache'
     'Missing heartbeat restores provider'
@@ -17,6 +20,7 @@ $requiredCore = @(
     'Enhanced reports upstream releases without installing stock updates'
 )
 $requiredBrowser = @(
+    'Music gaps use explicit player signals without guessing from ordinary video titles'
     'YouTube mirrors creator lines, rolling automatic segments, gaps and CC off'
     'YouTube idle skips timers and timeupdate scans, CC wakes paused heartbeat'
     'HTML5 excludes stale cues when Brave pauses or seeks exactly to their end'
