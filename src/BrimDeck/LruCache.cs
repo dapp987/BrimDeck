@@ -22,13 +22,18 @@ internal sealed class LruCache<TKey, TValue>(int capacity, long budget = long.Ma
     public void Add(TKey key, TValue value, long bytes = 0)
     {
         if (bytes > budget) return;
-        if (_entries.Remove(key, out var old)) { _order.Remove(old.Node); _bytes -= old.Bytes; }
+        LinkedListNode<TKey>? reuse = null;
+        if (_entries.Remove(key, out var old)) { _order.Remove(old.Node); _bytes -= old.Bytes; reuse = old.Node; }
         while ((_bytes + bytes > budget || _entries.Count >= capacity) && _order.Last is { } oldest)
         {
             _order.RemoveLast();
             if (_entries.Remove(oldest.Value, out var gone)) _bytes -= gone.Bytes;
+            reuse = oldest;
         }
-        _entries[key] = (value, bytes, _order.AddFirst(key));
+        // At capacity a new raster can take the detached node, without keeping a pool after Clear.
+        if (reuse is null) reuse = _order.AddFirst(key);
+        else { reuse.Value = key; _order.AddFirst(reuse); }
+        _entries[key] = (value, bytes, reuse);
         _bytes += bytes;
     }
 
