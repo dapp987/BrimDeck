@@ -3,10 +3,11 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const fs = require("node:fs");
 
-function page(youtube = true) {
+function page(youtube = true, enabled = true) {
+    const counts = { ticks: 0, queries: 0 }, listeners = new Map();
     const sent = [], events = {};
     let tick, time = 1000;
-    const cc = { enabled: true, getAttribute() { return String(this.enabled); } };
+    const cc = { enabled, getAttribute() { return String(this.enabled); } };
     const segments = [];
     const video = { duration: 10, currentTime: 1, paused: false, textTracks: [], currentSrc: "private" };
     const player = {
@@ -16,7 +17,7 @@ function page(youtube = true) {
     };
     const document = {
         title: "Demo - YouTube",
-        querySelector: s => s.includes("movie_player") ? player : video,
+        querySelector: s => { counts.queries++; return s.includes("movie_player") ? player : video; },
         querySelectorAll: () => [video],
         addEventListener: (key, fn) => events[key] = fn
     };
@@ -27,11 +28,15 @@ function page(youtube = true) {
         document, crypto, URL, TextEncoder,
         Date: { now: () => time },
         addEventListener: (key, fn) => events[key] = fn,
-        setInterval: fn => { tick = fn; return 1; }, clearInterval() {},
-        MutationObserver: class { observe() {} disconnect() {} }
+        setInterval: fn => { tick = fn; return 1; }, clearInterval() { tick = null; },
+        MutationObserver: class {
+            constructor(fn) { this.fn = fn; }
+            observe(node) { listeners.set(node, this); }
+            disconnect() { for (const [node, obs] of listeners) if (obs === this) listeners.delete(node); }
+        }
     };
     vm.runInNewContext(fs.readFileSync(__dirname + "/extension/captions.js", "utf8"), context);
-    return { sent, video, player, segments, cc, events, context, advance(ms = 500) { time += ms; tick(); return sent.at(-1); } };
+    return { sent, counts, toggle(on) { cc.enabled = on; listeners.get(cc)?.fn([]); }, video, player, segments, cc, events, context, advance(ms = 500) { time += ms; if (tick) { counts.ticks++; tick(); } return sent.at(-1); } };
 }
 
 test("YouTube mirrors creator lines, rolling automatic segments, gaps and CC off", () => {
@@ -152,4 +157,24 @@ test("HTML5 excludes stale cues when Brave pauses or seeks exactly to their end"
         track.activeCues = [cue];
         assert.equal(p.advance().text, expected);
     }
+});
+
+test("YouTube idle skips timers and timeupdate scans, CC wakes paused heartbeat", () => {
+    const p = page(true, false);
+    p.counts.queries = 0;
+    for (let i = 0; i < 120; i++) {
+        p.events.timeupdate?.();
+        p.events.timeupdate?.();
+        p.advance();
+    }
+    assert.deepEqual(p.counts, { ticks: 0, queries: 0 });
+    p.video.paused = true;
+    p.toggle(true);
+    assert.equal(p.sent.at(-1).active, true);
+    const seq = p.sent.at(-1).sequence;
+    assert.equal(p.advance().sequence, seq + 1);
+    p.toggle(false);
+    assert.equal(p.sent.at(-1).active, false);
+    p.advance();
+    assert.equal(p.counts.ticks, 1);
 });

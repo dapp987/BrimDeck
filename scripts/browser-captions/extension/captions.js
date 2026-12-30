@@ -9,6 +9,31 @@
     const clean = text => text?.replace(/\s+/g, " ").trim() || "";
     const observer = new MutationObserver(sample);
 
+    let running = false, button, watchedPlayer;
+    const controls = new MutationObserver(sample);
+    const structure = new MutationObserver(records => {
+        // Ignore unrelated player mutations such as the elapsed time readout.
+        for (const record of records) {
+            for (const node of record.addedNodes) {
+                const selector = ".ytp-subtitles-button, .ytp-caption-window-container, #ytp-caption-window-container, video.html5-main-video";
+                if (node.matches?.(selector) || node.querySelector?.(selector)) return sample();
+            }
+        }
+    });
+
+    function watchPlayer(player, cc) {
+        if (cc !== button) {
+            controls.disconnect();
+            if (cc) controls.observe(cc, { attributes: true, attributeFilter: ["aria-pressed"] });
+            button = cc;
+        }
+        if (player !== watchedPlayer) {
+            structure.disconnect();
+            if (player) structure.observe(player, { childList: true, subtree: true });
+            watchedPlayer = player;
+        }
+    }
+
     function send(fields) {
         if (!chrome.runtime?.id) return stop();
         chrome.runtime.sendMessage({ ...fields, session, media, sequence: ++sequence, at: Date.now() })
@@ -26,8 +51,21 @@
     }
 
     function sample(heartbeat = false) {
-        if (!timer) return;
+        if (!running) return;
         const player = youtube && document.querySelector("#movie_player");
+        const cc = player && player.querySelector(".ytp-subtitles-button");
+        if (youtube) {
+            const enabled = cc?.getAttribute("aria-pressed") === "true";
+            watchPlayer(enabled ? null : player, cc);
+            if (!enabled) {
+                clearInterval(timer);
+                timer = null;
+                observer.disconnect();
+                observed = null;
+                return clear();
+            }
+        }
+        if (!timer) timer = setInterval(() => sample(true), 500);
         const videos = youtube ? [] : [...document.querySelectorAll("video, audio")].filter(v => !v.ended && showing(v));
         const video = youtube ? player?.querySelector("video.html5-main-video")
             : videos.find(v => !v.paused) || videos[0];
@@ -48,8 +86,7 @@
         if (!video || video.ended || player?.classList?.contains("ad-showing")) return clear();
         let text;
         if (youtube) {
-            const cc = player.querySelector(".ytp-subtitles-button");
-            if (!container || cc?.getAttribute("aria-pressed") !== "true") return clear();
+            if (!container) return clear();
             // The SPA can leave the previous frame mounted across navigation or a seek.
             // Rolling captions refresh one segment at a time, including on reused nodes.
             if (video.seeking && !seeking) staleSegments = lastSegments;
@@ -89,17 +126,23 @@
     }
 
     function stop() {
+        running = false;
+        watchPlayer(null, null);
         clearInterval(timer);
         timer = null;
         observed = null;
         observer.disconnect();
         previous = null;
     }
-    for (const event of ["play", "pause", "seeking", "seeked", "ended", "timeupdate", "loadedmetadata"])
+    for (const event of ["play", "pause", "seeking", "seeked", "ended", "loadedmetadata", "emptied"])
         document.addEventListener(event, sample, true);
+    if (youtube) {
+        document.addEventListener("yt-navigate-finish", sample, true);
+        document.addEventListener("yt-player-updated", sample, true);
+    }
     function start() {
-        if (timer) return;
-        timer = setInterval(() => sample(true), 500);
+        if (running) return;
+        running = true;
         sample();
     }
     addEventListener("pageshow", start);
