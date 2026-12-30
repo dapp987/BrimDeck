@@ -59,6 +59,8 @@ internal static class BrowserCaptionTests
             && brave.Current(seek with { AppId = "Brave.UserData.Profile1" }, now) == "HTML"
             && brave.Current(seek with { AppId = "Brave.Music.exe" }, now) == null
             && brave.Current(seek with { AppId = "NotBrave.UserData.Profile1" }, now) == null);
+        check("Packaged Brave-prefixed app cannot claim browser captions by display name",
+            brave.Current(seek with { AppId = "Brave.Music_123456789abcd!App", Source = "Brave" }, now) == null);
         if (!OperatingSystem.IsWindows()) return;
 
         var receiver = new BrowserCaptions();
