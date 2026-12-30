@@ -40,7 +40,8 @@ public partial class MainWindow
     private Color? _coverAccent;
     // Soft atmosphere tint from the cover (MusicVisuals.CoverGlow); null without a usable sample.
     private Color? _coverGlow;
-    private Lyrics _lyrics = Lyrics.Empty;
+    private Lyrics _providerLyrics = Lyrics.Empty;
+    private Lyrics _lyrics => _browserCaption is null ? _providerLyrics : Lyrics.Empty;
     // The track _lyrics were found for.
     private MediaTrack? _lyricsTrack;
     private MusicLyricsState _lyricsState = MusicLyricsState.None;
@@ -333,6 +334,7 @@ public partial class MainWindow
     {
         string key = LyricsKey(_mediaTrack);
         if (_lyricsKey == key) return;
+        ObserveCaptions(key.Length > 0);
         var requested = _mediaTrack;
         // NetEase's song/detail can fill a blank artist or album after the song's lyrics are shown (MediaRouting.FillDetails):
         // the lyrics found stay, and are not looked up again.
@@ -345,7 +347,7 @@ public partial class MainWindow
         // file, found at once, went and came back.
         bool songChanged = key.Length == 0 || requested is null || _lyricsTrack is not { } shown || shown.Id != requested.Id || !SameMediaSong(shown, requested);
         if (songChanged)
-        { _lyrics = Lyrics.Empty; _lyricsTrack = null; _compactLyric = ""; _musicRenderKey = ""; }
+        { _providerLyrics = Lyrics.Empty; _lyricsTrack = null; _compactLyric = ""; _musicRenderKey = ""; }
         if (key.Length == 0 || requested is null) { SetLyricsState(MusicLyricsState.None); return; }
         // The lyric file the user's folders hold for the song, if any, is what the lookup started from; a change in the folders
         // that gives the song another file looks it up again (LyricFoldersChanged).
@@ -373,6 +375,15 @@ public partial class MainWindow
             bool hit = lyrics.Lines.Count > 0 || lyrics.Instrumental;
             bool own = lyrics.Source == LyricsService.LocalSource || (requested.IsAppleMusic ? lyrics.Source == LyricsService.AppleSource
                 : !requested.IsKugou || lyrics.Source == LyricsService.KugouLocalSource);
+            // Aeri may write its cache after SMTC announces a track. Keep the fallback visible during two bounded retries.
+            if (attempt < 2 && AeriLyrics.IsAeri(requested) && lyrics.Source is not (AeriLyrics.Source or LyricsService.LocalSource))
+            {
+                ShowLyrics(lyrics, requested);
+                try { await Task.Delay(TimeSpan.FromSeconds(attempt == 0 ? 3 : 12), request.Token); }
+                catch (OperationCanceledException) { return; }
+                if (request.IsCancellationRequested || _lyricsKey != key) return;
+                continue;
+            }
             if (hit) ShowLyrics(lyrics, requested);
             else if (lyrics.Offline)
             {
@@ -410,7 +421,8 @@ public partial class MainWindow
         // No lyrics, whichever lookup found none (a retry while offline finds none again every 10 seconds).
         static bool Bare(Lyrics l) => l.Lines.Count == 0 && !l.Instrumental;
         bool sameState = _lyricsState == state;
-        _lyrics = lyrics; _lyricsTrack = track; _lyricsState = state;
+        _providerLyrics = lyrics; _lyricsTrack = track; _lyricsState = state;
+        if (_browserCaption is not null) { RefreshCaption(); return; }
         if (sameForm && sameState) { UpdateMusicPosition(); return; }
         _musicRenderKey = "";
         if (IsMusicPage) RenderMusic();
@@ -679,8 +691,8 @@ public partial class MainWindow
         var track = _mediaTrack;
         if (_seeking && _seekTrack is { } seeking && track is not null && SameMediaSong(seeking, track))
         { UpdateMusicPosition(); return; }
-        bool playerLyrics = track?.IsQqMusic == true && _lyrics.Lines.Count == 0 && !_lyrics.Instrumental;
-        bool hasPlayerLyric = playerLyrics && Settings.LyricsEnabled && !string.IsNullOrWhiteSpace(track?.CurrentLyric) && track?.State != MediaState.Stopped;
+        bool playerLyrics = _browserCaption is not null || track?.IsQqMusic == true && _lyrics.Lines.Count == 0 && !_lyrics.Instrumental;
+        bool hasPlayerLyric = playerLyrics && Settings.LyricsEnabled && (_browserCaption is not null || !string.IsNullOrWhiteSpace(track?.CurrentLyric)) && track?.State != MediaState.Stopped;
         bool hasLyrics = playerLyrics ? hasPlayerLyric : (_lyrics.Lines.Count > 0 || _lyrics.Instrumental) && Settings.LyricsEnabled;
         // Loading / none / unavailable take the lyric slot when lyrics are on and there is nothing to show yet.
         string lyricsStatus = Settings.LyricsEnabled && track is not null && !hasLyrics ? LyricsStatusLabel : "";
@@ -2150,6 +2162,7 @@ public partial class MainWindow
     private (string Previous, string Current, string Next) CurrentLyrics(MediaTrack track)
     {
         if (!NeedsLyrics || track.State == MediaState.Stopped) return ("", "", "");
+        if (_browserCaption is not null) return ("", _browserCaption, "");
         if (track.IsQqMusic && _lyrics.Lines.Count == 0 && !_lyrics.Instrumental) return ("", track.CurrentLyric ?? "", "");
         var now = DateTimeOffset.UtcNow;
         if (UsesKugouClock) return _lyrics.At(_kugouClock.Position(now) + _lyricLead, _lyricHold);
@@ -2228,6 +2241,7 @@ public partial class MainWindow
     {
         if (Settings.MusicInstrumentalTitle && _lyrics.Instrumental) return TrackCaption(track);
         if (line.Length > 0) return line;
+        if (_browserCaption is not null) return TrackCaption(track);
         if (_lyricsState != MusicLyricsState.None && LyricsStatusLabel is { Length: > 0 } status) return status;
         return TrackCaption(track);
     }
@@ -2247,6 +2261,7 @@ public partial class MainWindow
     private LyricWindow CurrentLyricWindow(MediaTrack track, TimeSpan position, int before, int after)
     {
         if (!NeedsLyrics || track.State == MediaState.Stopped) return LyricWindow.Empty;
+        if (_browserCaption is not null) return LyricWindow.Only(_browserCaption);
         if (track.IsQqMusic && _lyrics.Lines.Count == 0 && !_lyrics.Instrumental) return LyricWindow.Only(track.CurrentLyric ?? "");
         if (UsesKugouClock) return _lyrics.Around(_kugouClock.Position(DateTimeOffset.UtcNow) + _lyricLead, before, after, _lyricHold);
         if (LyricsAwaitTimeline(track)) return _lyrics.Around(0, before, after);
@@ -2870,6 +2885,7 @@ public partial class MainWindow
     private void DisposeMusic()
     {
         CloseSourceMenu(); StopMusicTicks(); RowFrames.Stop(this); _lyricTurn?.Stop(); _albumWaitTimer?.Stop(); _lyricsWaitTimer?.Stop(); _timelineHoldEnd?.Stop();
+        ObserveCaptions(false);
         _lyricsRequest?.Cancel(); _app.MediaChanged -= MediaChanged;
         if (_audioEventMedia is not null) { _audioEventMedia.AudioResumed -= OnAudioResumed; _audioEventMedia = null; }
         _app.Lyrics.AppleLyricsWritten -= LocalLyricsWritten; _app.Lyrics.KugouLyricsWritten -= LocalLyricsWritten;

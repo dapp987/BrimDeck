@@ -36,17 +36,19 @@ internal static class BrowserCaptionTests
         Send(5, 1, "A", true);
         check("Seek back to A", captions.Current(seek, now) == "A");
         Send(6, 1, "new", true, "two");
-        Send(5, 1, "old", true);
+        Send(7, 1, "old", true);
         check("Previous generation cannot replay", captions.Current(seek, now) == "new");
-        Send(7, 1, "", true, "two", false);
+        Send(8, 1, "", true, "two", false);
         check("CC disabled restores provider", captions.Current(seek, now) == null);
-        Send(8, 1, "old", true, "two", age: 3000);
+        Send(9, 1, "old", true, "two", age: 3000);
         check("Expired message ignored", captions.Current(seek, now) == null);
-        Send(9, 1, "fresh", true, "two");
+        Send(10, 1, "fresh", true, "two");
         check("Missing heartbeat restores provider", captions.Current(seek, now.AddSeconds(3)) == null);
+        Send(11, 1, "fresh", true, "two");
+
+        check("New session requires fresh browser data", captions.Current(seek, now, now.ToUnixTimeMilliseconds() + 1) == null);
         Send(1, 1, "duplicate", true, session: "other");
         check("Ambiguous tabs fall back", captions.Current(seek, now) == null);
-        check("New session requires fresh browser data", captions.Current(seek, now, now.ToUnixTimeMilliseconds() + 1) == null);
         if (!OperatingSystem.IsWindows()) return;
 
         var receiver = new BrowserCaptions();

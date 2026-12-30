@@ -10,6 +10,7 @@ public sealed class BrowserCaptions
         string Artist, double Duration, double Position, bool Paused, bool Active, string Text);
     private const int LifetimeMs = 1600;
     private readonly Dictionary<(string, string), Sample> _latest = [];
+    private readonly Queue<(string Browser, string Session, string Media)> _retired = new();
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { RespectRequiredConstructorParameters = true };
 
     public static string? Player(MediaTrack? track)
@@ -75,7 +76,16 @@ public sealed class BrowserCaptions
         lock (_latest)
         {
             var key = (sample.Browser, sample.Session);
-            if (_latest.TryGetValue(key, out var previous) && (sample.Sequence <= previous.Sequence || sample.At < previous.At)) return;
+            if (_latest.TryGetValue(key, out var previous))
+            {
+                if (sample.Sequence <= previous.Sequence || sample.At < previous.At) return;
+                if (previous.Media != sample.Media)
+                {
+                    if (_retired.Contains((sample.Browser, sample.Session, sample.Media))) return;
+                    _retired.Enqueue((previous.Browser, previous.Session, previous.Media));
+                    if (_retired.Count > 64) _retired.Dequeue();
+                }
+            }
             if (_latest.Count >= 32 && !_latest.ContainsKey(key))
                 _latest.Remove(_latest.MinBy(pair => pair.Value.At).Key);
             // Keep the sequence number of a closed session to reject late arrivals.
@@ -92,9 +102,11 @@ public sealed class BrowserCaptions
         string? match = null;
         lock (_latest)
         {
+            foreach (var (key, sample) in _latest)
+                if (sample.At < time - LifetimeMs) _latest.Remove(key);
             foreach (var sample in _latest.Values)
             {
-                if (!sample.Active || sample.Browser != player || sample.At < since || sample.At < time - LifetimeMs
+                if (!sample.Active || sample.Browser != player || sample.At < since
                     || sample.At > time + 250 || sample.Paused != (track.State == MediaState.Paused)
                     || !Same(sample.Title, track.Title)
                     || sample.Artist.Length > 0 && track.Artist.Length > 0 && !Same(sample.Artist, track.Artist)
