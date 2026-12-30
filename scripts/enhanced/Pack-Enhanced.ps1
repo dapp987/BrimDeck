@@ -70,7 +70,7 @@ try {
     $required = @(
         'BrimDeck.exe', 'BrimDeck.dll', 'BrimDeck.Core.dll', 'BrimDeck.Protocol.dll', 'BrimDeck.runtimeconfig.json'
         'coreclr.dll', 'PresentationFramework.dll', 'BrimDeck.Notify.exe', 'brim.exe', 'BrimDeck.Startup.exe'
-        'BrimDeck.enhanced', 'Update-Enhanced.ps1', 'LICENSE', 'ThirdPartyNotices.txt', 'MULAI-DI-SINI.txt', 'Captions/Register.ps1', 'Captions/BrimDeck.Captions.exe'
+        'BrimDeck.enhanced', 'Update-Enhanced.ps1', 'Update-Enhanced.cmd', 'LICENSE', 'ThirdPartyNotices.txt', 'MULAI-DI-SINI.txt', 'Captions/Register.ps1', 'Captions/BrimDeck.Captions.exe'
         'Captions/extension/manifest.json', 'Captions/extension/captions.js', 'Captions/extension/worker.js'
     )
     # Publish shared runtime files last from the ReadyToRun desktop app.
@@ -102,6 +102,7 @@ try {
     }
     Set-Content "$root/BrimDeck.enhanced" $version -Encoding ascii
     Copy-Item "$PSScriptRoot/Update-Enhanced.ps1" "$root/Update-Enhanced.ps1"
+    Copy-Item "$PSScriptRoot/Update-Enhanced.cmd" "$root/Update-Enhanced.cmd"
     $pending = "$output/package.partial"
     New-PortablePackage -SourceDir $root -Destination $pending -Folder $folder | Out-Null
     Assert-Archive $pending $root $folder $required
