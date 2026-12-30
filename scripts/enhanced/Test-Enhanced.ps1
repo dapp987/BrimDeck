@@ -6,6 +6,9 @@ $PSNativeCommandUseErrorActionPreference = $true
 
 # Require actual passing tests, so a merge cannot silently drop fork coverage.
 $requiredCore = @(
+    'Throttled CC drops stale words without flashing the title'
+    'Explicit CC off bypasses the heartbeat grace period'
+    'Persistent clock mismatch restores provider'
     'Standalone track notices size both rows to the work area and omit duplicate artists'
     'Browser music hints follow only the matching media generation'
     'Compact lyrics retain brief gaps and steady room without stale cues'
@@ -20,6 +23,7 @@ $requiredCore = @(
     'Enhanced reports upstream releases without installing stock updates'
 )
 $requiredBrowser = @(
+    'Playing CC recovers a throttled heartbeat without polling disabled pages'
     'Music gaps use explicit player signals without guessing from ordinary video titles'
     'YouTube mirrors creator lines, rolling automatic segments, gaps and CC off'
     'YouTube idle skips timers and timeupdate scans, CC wakes paused heartbeat'
