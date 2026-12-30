@@ -204,6 +204,7 @@ try
     await QuotaParserTests.Run(Check);
     await PricingCatalogTests.Run(root, Check);
     UsageLogTests.Run(root, Check);
+    await BrowserCaptionTests.Run(Check);
     Console.WriteLine($"\n{passed} checks passed.");
 }
 

@@ -1,0 +1,113 @@
+using System.IO.Pipes;
+using System.Text.Json;
+
+namespace BrimDeck.Core;
+
+// The browser owns cue timing. SMTC is used only to identify the matching player and reject stale samples.
+public sealed class BrowserCaptions
+{
+    private sealed record Sample(string Browser, string Session, string Media, long Sequence, long At, string Title,
+        string Artist, double Duration, double Position, bool Paused, bool Active, string Text);
+    private const int LifetimeMs = 1600;
+    private readonly Dictionary<(string, string), Sample> _latest = [];
+    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { RespectRequiredConstructorParameters = true };
+
+    public static string? Player(MediaTrack? track)
+    {
+        if (track is null) return null;
+        string name = MediaAppTarget.ProcessName(track.AppId).ToLowerInvariant();
+        if (name is "chrome" or "msedge" or "brave") return name;
+        return track.Source switch { "Google Chrome" => "chrome", "Microsoft Edge" => "msedge", "Brave" => "brave", _ => null };
+    }
+
+    // Each native browser host keeps one connection open. A broken host releases its slot.
+    public Task ListenAsync(string name, CancellationToken token) =>
+        Task.WhenAll(Enumerable.Range(0, 4).Select(_ => ServeAsync(name, token)));
+
+    private async Task ServeAsync(string name, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                using var pipe = new NamedPipeServerStream(name, PipeDirection.In, 4, PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                await pipe.WaitForConnectionAsync(token).ConfigureAwait(false);
+                byte[] buffer = new byte[8193];
+                int used = 0;
+                while (used < buffer.Length)
+                {
+                    int read = await pipe.ReadAsync(buffer.AsMemory(used), token).ConfigureAwait(false);
+                    if (read == 0) break;
+                    used += read;
+                    int start = 0;
+                    while (Array.IndexOf(buffer, (byte)'\n', start, used - start) is >= 0 and var end)
+                    {
+                        Receive(buffer.AsSpan(start, end - start), DateTimeOffset.UtcNow);
+                        start = end + 1;
+                    }
+                    used -= start;
+                    if (start > 0) Array.Copy(buffer, start, buffer, 0, used);
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                if (token.IsCancellationRequested) break;
+                await Task.Delay(1000).ConfigureAwait(false);
+            }
+        }
+    }
+
+    public void Receive(ReadOnlySpan<byte> json, DateTimeOffset now)
+    {
+        if (json.Length is 0 or > 8192) return;
+        Sample? sample;
+        try { sample = JsonSerializer.Deserialize<Sample>(json, Options); }
+        catch (JsonException) { return; }
+        long time = now.ToUnixTimeMilliseconds();
+        if (sample is not { Browser: "chrome" or "msedge" or "brave", Session.Length: > 0 and <= 128,
+            Media.Length: > 0 and <= 128, Sequence: >= 0, Artist: not null, Text: not null, Title: not null }
+            || sample.At < time - LifetimeMs || sample.At > time + 250
+            || !double.IsFinite(sample.Duration) || !double.IsFinite(sample.Position)
+            || sample.Duration < 0 || sample.Position < 0) return;
+
+        lock (_latest)
+        {
+            var key = (sample.Browser, sample.Session);
+            if (_latest.TryGetValue(key, out var previous) && (sample.Sequence <= previous.Sequence || sample.At < previous.At)) return;
+            if (_latest.Count >= 32 && !_latest.ContainsKey(key))
+                _latest.Remove(_latest.MinBy(pair => pair.Value.At).Key);
+            // Keep the sequence number of a closed session to reject late arrivals.
+            _latest[key] = sample.Active ? sample : sample with { Text = "", Title = "", Artist = "" };
+        }
+    }
+
+    // null means use the regular lyrics provider. An empty caption is a deliberate gap.
+    public string? Current(MediaTrack track, DateTimeOffset now, long since = 0)
+    {
+        if (track.State is not (MediaState.Playing or MediaState.Paused) || Player(track) is not { } player
+            || string.IsNullOrWhiteSpace(track.Title)) return null;
+        long time = now.ToUnixTimeMilliseconds();
+        string? match = null;
+        lock (_latest)
+        {
+            foreach (var sample in _latest.Values)
+            {
+                if (!sample.Active || sample.Browser != player || sample.At < since || sample.At < time - LifetimeMs
+                    || sample.At > time + 250 || sample.Paused != (track.State == MediaState.Paused)
+                    || !Same(sample.Title, track.Title)
+                    || sample.Artist.Length > 0 && track.Artist.Length > 0 && !Same(sample.Artist, track.Artist)
+                    || sample.Duration > 0 && track.Duration > TimeSpan.Zero && Math.Abs(sample.Duration - track.Duration.TotalSeconds) > 2)
+                    continue;
+                double elapsed = track.Advancing ? (time - sample.At) / 1000d * track.Rate : 0;
+                if (track.HasTimeline && Math.Abs(track.Position(now).TotalSeconds - sample.Position - elapsed) > 1.25) continue;
+                if (match is not null) return null; // Indistinguishable tabs.
+                match = sample.Text.Trim();
+            }
+        }
+        return match;
+    }
+
+    private static bool Same(string a, string b) => a.Trim().Equals(b.Trim(), StringComparison.OrdinalIgnoreCase);
+}
