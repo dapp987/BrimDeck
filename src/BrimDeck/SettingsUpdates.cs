@@ -111,7 +111,8 @@ public sealed partial class SettingsWindow
         {
             if (updates.Stage == AppUpdateStage.Ready) _app.InstallUpdate();
             else if (updates.CanInstall) _ = updates.DownloadAsync(_app.Lifetime.Token);
-            else if (updates.Release is { } release) UI.OpenUrl(Updates.GitHubUpdates.RepositoryUrl + "/releases/tag/v" + Uri.EscapeDataString(release.Version));
+            else if (updates.Release is { } release) UI.OpenUrl(EnhancedFeed.ReleasePage(release.Version) ??
+                Updates.GitHubUpdates.RepositoryUrl + "/releases/tag/v" + Uri.EscapeDataString(release.Version));
         }, true);
         var check = ActionButton(Loc.T("检查更新", "Check for updates"), () => { _ = updates.CheckAsync(true, _app.Lifetime.Token); });
         var skip = ActionButton(Loc.T("跳过此版本", "Skip this version"), updates.SkipVersion);
@@ -157,10 +158,13 @@ public sealed partial class SettingsWindow
         void Refresh()
         {
             var stage = updates.Stage; var release = updates.Release;
+            bool enhanced = EnhancedFeed.ReleasePage(release?.Version) is not null;
             title.Text = stage switch
             {
                 AppUpdateStage.Checking => Loc.T("正在检查更新…", "Checking for updates…"), AppUpdateStage.Downloading => Loc.T($"正在下载 {release?.Version}", $"Downloading {release?.Version}"),
                 AppUpdateStage.Ready => Loc.T("更新已准备就绪", "The update is ready"), AppUpdateStage.Installing => Loc.T("正在安装更新…", "Installing the update…"),
+                _ when enhanced => Loc.T($"发现新版本 {release!.Version}", $"BrimDeck {release!.Version} is available"),
+                _ when release is not null && !updates.CanInstall => Loc.T($"上游版本 {release.Version}", $"Upstream release {release.Version}"),
                 _ when release is not null => Loc.T($"发现新版本 {release.Version}", $"Version {release.Version} is available"),
                 _ when updates.LastChecked is not null && updates.Error is null && updates.NoticeVersion is null => Loc.T("已是最新版本", "BrimDeck is up to date"), _ => Loc.T("保持 BrimDeck 为最新版本", "Keep BrimDeck up to date")
             };
@@ -171,6 +175,7 @@ public sealed partial class SettingsWindow
                 AppUpdateStage.Ready => Loc.T($"{updates.CurrentVersion} → {release?.Version} · 重启后生效，现有设置将保留。", $"{updates.CurrentVersion} → {release?.Version} · Takes effect after a restart. Your settings are kept."),
                 AppUpdateStage.Installing => Loc.T("正在退出 BrimDeck，完成后将重新打开。", "BrimDeck is closing and will open again when the update is done."),
                 _ when release is not null && updates.IsSkipped(release.Version) => Loc.T("已跳过此版本，不再提示。", "This version is skipped and will not be announced again."),
+                _ when enhanced => Loc.T("请下载 Enhanced 免安装包并在解压前核对 SHA-256。", "Download the Enhanced ZIP and check its SHA-256 before extracting it."),
                 _ when release is not null && !updates.CanInstall => Loc.T("这是上游版本。请使用 BrimDeck Enhanced 更新包，以保留增强功能。",
                     "This is an upstream release. Use a BrimDeck Enhanced package to keep your added features."),
                 _ when release is not null => Loc.T($"{updates.CurrentVersion} → {release.Version} · 约 {release.Size / 1048576d:0.#} MB", $"{updates.CurrentVersion} → {release.Version} · About {release.Size / 1048576d:0.#} MB"),
@@ -196,7 +201,8 @@ public sealed partial class SettingsWindow
             noteScroll.Visibility = text.Length > 0 && stage is not AppUpdateStage.Checking ? Visibility.Visible : Visibility.Collapsed;
             progress.Value = updates.Progress; progress.Visibility = stage == AppUpdateStage.Downloading ? Visibility.Visible : Visibility.Collapsed;
             error.Text = updates.Error ?? ""; error.Visibility = updates.Error is null ? Visibility.Collapsed : Visibility.Visible;
-            primary.Content = stage == AppUpdateStage.Ready ? Loc.T("安装并重启", "Install and restart") : updates.CanInstall ? Loc.T("下载更新", "Download update") : Loc.T("查看上游版本", "View upstream release");
+            primary.Content = stage == AppUpdateStage.Ready ? Loc.T("安装并重启", "Install and restart") : updates.CanInstall ? Loc.T("下载更新", "Download update") :
+                enhanced ? Loc.T("查看增强版", "View Enhanced") : Loc.T("查看上游版本", "View upstream release");
             primary.Visibility = release is not null && stage != AppUpdateStage.Downloading ? Visibility.Visible : Visibility.Collapsed; primary.IsEnabled = !updates.IsBusy;
             check.IsEnabled = !updates.IsBusy; check.Visibility = stage is AppUpdateStage.Downloading or AppUpdateStage.Ready or AppUpdateStage.Installing ? Visibility.Collapsed : Visibility.Visible;
             // On the About page checking is the main action until a found release hands that role to the download button.

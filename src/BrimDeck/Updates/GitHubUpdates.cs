@@ -18,7 +18,8 @@ internal static class GitHubUpdates
     // update.json is always read from GitHub; the package may come through a gh-proxy mirror, when GitHub itself is slow or the person chose one.
     public static EnhancedUpdates Create(string dataDirectory) => new(Create(new Uri(RepositoryUrl + "/releases/latest/download/" + UpdateManifest.FileName),
         (manifest, package) => new Uri($"{RepositoryUrl}/releases/download/v{manifest.Version}/{package.File}"), Http, InstallerAppId, dataDirectory,
-        new Uri(RepositoryUrl + "/releases/download/beta-channel/" + UpdateManifest.FileName), new DownloadRoutes(Http, GitHubMirrors.Routes)));
+        new Uri(RepositoryUrl + "/releases/download/beta-channel/" + UpdateManifest.FileName), new DownloadRoutes(Http, GitHubMirrors.Routes)),
+        EnhancedFeed.Open(AppContext.BaseDirectory));
 
     internal static InstallerUpdateBackend Create(Uri manifest, Func<UpdateManifest, UpdatePackage, Uri> package, HttpClient http, string appId, string dataDirectory,
         Uri? betaManifest = null, DownloadRoutes? routes = null) =>

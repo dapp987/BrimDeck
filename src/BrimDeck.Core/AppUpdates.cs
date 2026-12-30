@@ -110,6 +110,24 @@ public sealed class AppUpdates
     public AppUpdates(IAppUpdateBackend backend, string dataDirectory, Func<DateTimeOffset>? clock = null)
     {
         _backend = backend; _clock = clock ?? (() => DateTimeOffset.UtcNow); _started = _clock();
+        // Preserve the user's check preferences, never consume a stock reminder or share its schedule.
+        if (backend is EnhancedUpdates)
+        {
+            var preferences = Path.Combine(dataDirectory, "update-state.json");
+            dataDirectory = Path.Combine(dataDirectory, "enhanced-updates");
+            if (!File.Exists(Path.Combine(dataDirectory, "update-state.json")) && File.Exists(preferences))
+            {
+                try
+                {
+                    if (JsonSerializer.Deserialize<AppUpdateState>(File.ReadAllText(preferences)) is { } saved)
+                    {
+                        _state.AutoCheck = saved.AutoCheck;
+                        _state.Beta = saved.Beta;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
+            }
+        }
         _stateFile = Path.Combine(dataDirectory, "update-state.json");
         var legacyFile = Path.Combine(dataDirectory, "update-prompt.txt");
         bool ranBefore = File.Exists(_stateFile) || File.Exists(legacyFile);
@@ -220,7 +238,8 @@ public sealed class AppUpdates
         get
         {
             var version = Release?.Version ?? _state.AvailableVersion;
-            return version is not null && !IsSkipped(version) && ApplicationVersion.Compare(version, CurrentVersion) > 0 ? version : null;
+            return version is not null && !IsSkipped(version) && (_backend is EnhancedUpdates enhanced
+                ? enhanced.IsNewer(version) : ApplicationVersion.Compare(version, CurrentVersion) > 0) ? version : null;
         }
     }
 

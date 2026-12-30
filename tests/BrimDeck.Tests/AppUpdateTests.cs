@@ -18,6 +18,17 @@ internal static class AppUpdateTests
             EnhancedUpdates.BlocksHelper(["--portable-update", "target", "1", "failure"]) &&
             EnhancedUpdates.BlocksHelper(["--portable-replace", "target"]) && !EnhancedUpdates.BlocksHelper([]));
 
+        var state = Path.Combine(root, "fork-state");
+        Directory.CreateDirectory(state);
+        var stockFile = Path.Combine(state, "update-state.json");
+        const string preferences = """{"AutoCheck":false,"Beta":true,"AvailableVersion":"99.0.0"}""";
+        File.WriteAllText(stockFile, preferences);
+        var isolated = new AppUpdates(new EnhancedUpdates(stock), state);
+        check("Enhanced keeps update preferences without touching stock state",
+            !isolated.AutoCheck && isolated.Beta && isolated.NoticeVersion is null && File.ReadAllText(stockFile) == preferences);
+
+        await CheckEnhancedFeed(state, check);
+
         var time = DateTimeOffset.UtcNow;
         var backend = new UpdateFixture();
         var folder = Path.Combine(root, "updates");
@@ -170,6 +181,70 @@ internal static class AppUpdateTests
         failing.SetException(new HttpRequestException()); await rechecking;
         check("a failed recheck after turning betas off does not bring back the earlier beta", !recheck.HasUpdate &&
             recheck.Release is null && recheck.Stage == AppUpdateStage.Idle && recheck.NoticeVersion is null);
+    }
+    private sealed class ForkHandler : HttpMessageHandler
+    {
+        public string Json = "[]";
+        public HttpStatusCode Status = HttpStatusCode.OK;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
+        {
+            if (request.RequestUri?.AbsoluteUri != "https://api.github.com/repos/dapp987/BrimDeck/releases?per_page=100" ||
+                request.Method != HttpMethod.Get || request.Headers.Authorization is not null)
+                throw new InvalidOperationException("Unexpected request");
+            return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent(Json) });
+        }
+    }
+
+    private static async Task CheckEnhancedFeed(string root, Action<string, bool> check)
+    {
+        var handler = new ForkHandler();
+        using var client = new HttpClient(handler);
+        var marker = Path.Combine(root, "BrimDeck.enhanced");
+        File.WriteAllText(marker, "1.0.0");
+        check("Enhanced requires a portable copy", EnhancedFeed.Open(root, client) is null);
+        File.WriteAllText(Path.Combine(root, PortableUpdate.ListFile), "BrimDeck.enhanced");
+        File.WriteAllText(marker, "v1.0.0");
+        check("Enhanced rejects a malformed version marker", EnhancedFeed.Open(root, client) is null);
+        File.WriteAllText(marker, "1.0.0\n");
+        var feed = EnhancedFeed.Open(root, client)!;
+        var stock = new UpdateFixture { CurrentVersion = "80.0.0" };
+        var backend = new EnhancedUpdates(stock, feed);
+        check("Enhanced still reports upstream news before the first fork release", await backend.CheckAsync(default) == stock.Release);
+        var digest = new string('a', 64);
+        string Release(string version)
+        {
+            var tag = "enhanced-v" + version;
+            var name = $"BrimDeck-Enhanced-{version}.zip";
+            return System.Text.Json.JsonSerializer.Serialize(new
+            {
+                tag_name = tag, draft = false, prerelease = false,
+                assets = new[] { new { name, size = 200, state = "uploaded", digest = "sha256:" + digest,
+                    browser_download_url = $"https://github.com/dapp987/BrimDeck/releases/download/{tag}/{name}" } }
+            });
+        }
+        var valid = Release("1.10.0");
+        foreach (var bad in new[] { Release("1.0.0"), Release("0.9.0"), Release("1.01.0"), Release("2.0.0-beta.1"),
+            valid.Replace("enhanced-v", "v"), valid.Replace("dapp987", "other"), valid.Replace("false", "true"),
+            valid.Replace(".zip", ".exe"), valid.Replace("Enhanced-1.10", "Enhanced-2.10"), valid.Replace(digest, "broken"),
+            valid.Replace("200", "0"), valid.Replace("200", "2000000000"), valid.Replace("uploaded", "starter") })
+        {
+            handler.Json = "[" + bad + "]";
+            if (await feed.CheckAsync(default) is not null) throw new InvalidOperationException("Accepted invalid release " + bad);
+        }
+        handler.Json = $"[{Release("1.9.0")},{valid},{Release("1.8.0")}]";
+        var service = new AppUpdates(backend, root);
+        await service.CheckAsync(true);
+        var remembered = new AppUpdates(backend, root);
+        check("Enhanced checks only official fork portable release metadata", service.Release is { Version: "Enhanced 1.10.0", Size: 200 } release &&
+            release.Notes.For("en-US").Contains(digest) && !service.CanInstall && remembered.NoticeVersion == release.Version &&
+            EnhancedFeed.ReleasePage(release.Version) == "https://github.com/dapp987/BrimDeck/releases/tag/enhanced-v1.10.0" &&
+            EnhancedFeed.ReleasePage("Enhanced 1.2.3/../bad") is null && stock.Checks == 1);
+        File.WriteAllText(marker, "1.10.0");
+        check("Enhanced withdraws a remembered notice after a portable upgrade",
+            new AppUpdates(new EnhancedUpdates(stock, EnhancedFeed.Open(root, client)), root).NoticeVersion is null);
+        handler.Status = HttpStatusCode.Redirect;
+        await service.CheckAsync(true);
+        check("A fork check failure never redirects to a stock download", service.Error is not null && stock.Checks == 1 && stock.Downloads == 0);
     }
 }
 
