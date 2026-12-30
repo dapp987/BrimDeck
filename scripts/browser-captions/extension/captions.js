@@ -65,7 +65,11 @@
         } else {
             const track = showing(video);
             track.addEventListener?.("cuechange", sample);
-            text = [...(track.activeCues || [])].map(cue => cue.getCueAsHTML?.().textContent ?? cue.text).join(" ");
+            // Brave can retain the previous active cue on a paused seek to its exact end.
+            const position = video.currentTime;
+            text = [...(track.activeCues || [])]
+                .filter(cue => cue.startTime <= position && position < cue.endTime)
+                .map(cue => cue.getCueAsHTML?.().textContent ?? cue.text).join(" ");
         }
         const metadata = navigator.mediaSession?.metadata;
         const fields = {

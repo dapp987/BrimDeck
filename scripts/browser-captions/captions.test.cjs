@@ -53,7 +53,7 @@ test("YouTube mirrors creator lines, rolling automatic segments, gaps and CC off
 
 test("HTML5 only reads showing subtitles, heartbeat while paused, seek, switch and shutdown", () => {
     const p = page(false);
-    const track = { kind: "subtitles", mode: "showing", activeCues: [{ text: "A" }] };
+    const track = { kind: "subtitles", mode: "showing", activeCues: [{ startTime: 1, endTime: 3, text: "A" }] };
     p.video.textTracks.push({ kind: "captions", mode: "hidden", activeCues: [{ text: "ignore" }] }, track);
     const first = p.advance();
     assert.equal(first.text, "A");
@@ -62,10 +62,10 @@ test("HTML5 only reads showing subtitles, heartbeat while paused, seek, switch a
     assert.equal(pause.paused, true);
     assert.equal(p.advance().sequence, pause.sequence + 1);
     p.video.currentTime = 4;
-    track.activeCues = [{ text: "B" }];
+    track.activeCues = [{ startTime: 4, endTime: 6, text: "B" }];
     assert.equal(p.advance().text, "B");
     p.video.currentTime = 1;
-    track.activeCues = [{ text: "A" }];
+    track.activeCues = [{ startTime: 1, endTime: 3, text: "A" }];
     assert.equal(p.advance().position, 1);
     p.video.currentSrc = "new";
     const next = p.advance();
@@ -137,5 +137,19 @@ test("worker forwards top-level frames to a single local host and labels each Ch
         assert.equal(messages.length, 2);
         assert.equal(messages[0].browser, name);
         assert.equal(messages[0].text, "B");
+    }
+});
+
+test("HTML5 excludes stale cues when Brave pauses or seeks exactly to their end", () => {
+    const p = page(false);
+    p.video.paused = true;
+    const a = { startTime: 1, endTime: 3, text: "A" };
+    const b = { startTime: 4, endTime: 6, text: "B" };
+    const track = { kind: "captions", mode: "showing", activeCues: [a] };
+    p.video.textTracks.push(track);
+    for (const [time, cue, expected] of [[1, a, "A"], [3, a, ""], [4, b, "B"], [6, b, ""], [1, b, ""], [1, a, "A"]]) {
+        p.video.currentTime = time;
+        track.activeCues = [cue];
+        assert.equal(p.advance().text, expected);
     }
 });
