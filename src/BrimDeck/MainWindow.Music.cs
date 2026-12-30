@@ -250,7 +250,8 @@ public partial class MainWindow
     private void ApplyMediaUpdate(MediaTrack? track, IReadOnlyList<MediaTrack> tracks, BitmapSource? cover, bool notice = true)
     {
         bool changedSong = _mediaTrack?.Id != track?.Id || _mediaTrack is not null && track is not null && !SameMediaSong(_mediaTrack, track);
-        bool lyricsChanged = changedSong || _mediaTrack?.SongKey != track?.SongKey || _mediaTrack?.SongId != track?.SongId || _mediaTrack?.EmbeddedLyrics != track?.EmbeddedLyrics;
+        bool lyricsChanged = changedSong || _mediaTrack?.SongKey != track?.SongKey || _mediaTrack?.SongId != track?.SongId
+            || _mediaTrack?.EmbeddedLyrics != track?.EmbeddedLyrics || StoppedAeri(_mediaTrack) != StoppedAeri(track);
         var old = _mediaTrack;
         _mediaTrack = track; _mediaTracks = tracks;
         RefreshLyricLead();
@@ -328,7 +329,10 @@ public partial class MainWindow
     // While the song is paused the collapsed title or lyric, the cover, or both give way (DeckSettings.MusicPausedHide); the state
     // change builds the row again.
     private bool PausedHides(PausedMusicHide part) => _mediaTrack?.State == MediaState.Paused && (Settings.MusicPausedHide == part || Settings.MusicPausedHide == PausedMusicHide.Both);
-    private string LyricsKey(MediaTrack? track) => NeedsLyrics && track is not null
+    // Aeri can announce a stopped track before playback starts with identical metadata.
+    // Wait for an active snapshot so retries never reuse a stopped one.
+    private static bool StoppedAeri(MediaTrack? track) => track is { State: MediaState.Stopped } && AeriLyrics.IsAeri(track);
+    private string LyricsKey(MediaTrack? track) => NeedsLyrics && track is not null && !StoppedAeri(track)
         ? string.Join("\n", track.Id, track.SongKey, track.SongId, track.EmbeddedLyrics) : "";
     private async void UpdateLyrics()
     {
