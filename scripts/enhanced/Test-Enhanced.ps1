@@ -82,7 +82,11 @@ try {
     }
     Get-Content "$logs/browser.log" -Tail 8
 
-    & "$PSScriptRoot/Test-PortableEnhanced.ps1"
+    $portable = & "$PSScriptRoot/Test-PortableEnhanced.ps1" 6>&1 | ForEach-Object { "$_" }
+    $portable
+    if ($portable -cnotcontains 'PASS: Enhanced launcher, stable release validation and rollback') {
+        throw 'Missing portable update evidence'
+    }
     pwsh -NoProfile -File "$PSScriptRoot/Test-Sync-Upstream.ps1"
     & "$PSScriptRoot/Test-EnhancedAutomation.ps1"
 
