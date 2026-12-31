@@ -531,42 +531,7 @@ internal sealed class MusicEqualizer : FrameworkElement
             if (rect != _layerBars[i]) { _layerBars[i] = rect; moved = true; }
         }
         if (!moved) return;
-        Array.Clear(_layerPixels);
-        double alpha = color.A * Math.Clamp(brush.Opacity, 0, 1);
-        Span<double> cover = width <= 512 ? stackalloc double[width] : new double[width];
-        foreach (var bar in _layerBars)
-        {
-            if (bar.Width <= 0 || bar.Height <= 0) continue;
-            // A rectangle's corners are no larger than half of it either way (RectangleGeometry).
-            double rx = Math.Min(radius, bar.Width / 2), ry = Math.Min(radius, bar.Height / 2);
-            int top = Math.Max(0, (int)Math.Floor(bar.Top)), bottom = Math.Min(height, (int)Math.Ceiling(bar.Bottom));
-            for (int row = top; row < bottom; row++)
-            {
-                cover.Clear();
-                int first = width, last = -1;
-                // Eight lines through each row of pixels; along a line the cover is exact.
-                for (int k = 0; k < 8; k++)
-                {
-                    double line = row + (k + .5) / 8;
-                    if (line < bar.Top || line >= bar.Bottom) continue;
-                    double dy = line < bar.Top + ry ? bar.Top + ry - line : line > bar.Bottom - ry ? line - (bar.Bottom - ry) : 0;
-                    double inset = dy > 0 && ry > 0 ? rx * (1 - Math.Sqrt(Math.Max(0, 1 - dy / ry * (dy / ry)))) : 0;
-                    double from = bar.Left + inset, to = bar.Right - inset;
-                    int a = Math.Max(0, (int)Math.Floor(from)), b = Math.Min(width, (int)Math.Ceiling(to));
-                    for (int px = a; px < b; px++) cover[px] += Math.Max(0, Math.Min(px + 1, to) - Math.Max(px, from)) / 8;
-                    if (a < first) first = a;
-                    if (b - 1 > last) last = b - 1;
-                }
-                for (int px = first; px <= last; px++)
-                {
-                    int share = (int)(Math.Min(1, cover[px]) * alpha + .5);
-                    if (share <= 0) continue;
-                    int at = (row * width + px) * 4;
-                    _layerPixels[at] = (byte)((color.B * share + 127) / 255); _layerPixels[at + 1] = (byte)((color.G * share + 127) / 255);
-                    _layerPixels[at + 2] = (byte)((color.R * share + 127) / 255); _layerPixels[at + 3] = (byte)share;
-                }
-            }
-        }
+        EqualizerRaster.Paint(_layerPixels, width, height, _layerBars, radius, color, brush.Opacity);
         fixed (byte* from = _layerPixels) piece.Blit((IntPtr)from, width * 4, 0, 0, width, height);
     }
     private void Redraw(bool force = false)

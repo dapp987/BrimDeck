@@ -71,6 +71,7 @@ internal static class Program
             if (args is ["--only", "shelllaunch", var folder]) { ShellLaunchChecks.Run(Check, folder); return Finish(); }
             if (args is ["--only", "profiles"]) { CheckProfiles(); return Finish(); }
             bool hosted = args is ["--hosted"];
+            EqualizerRasterChecks.Run(Check);
             Console.WriteLine($"Windows native smoke tests{(hosted ? " (hosted subset)" : "")}: {Environment.OSVersion.Version}");
             CheckProfiles();
             HeapPageChecks.Run(Check);
