@@ -100,7 +100,13 @@ public sealed class BrowserCaptions
         lock (_latest)
         {
             var key = (sample.Browser, sample.Session);
-            if (_latest.TryGetValue(key, out var previous))
+            // An idle tab can outlive its cached sample. Never revive a retired
+            // generation when a delayed frame is the first one after eviction.
+            if (!_latest.TryGetValue(key, out var previous))
+            {
+                if (_retired.Contains((sample.Browser, sample.Session, sample.Media))) return;
+            }
+            else
             {
                 if (sample.Sequence <= previous.Sequence || sample.At < previous.At) return;
                 if (previous.Media != sample.Media)
