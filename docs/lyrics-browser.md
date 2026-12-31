@@ -2,6 +2,12 @@
 
 The optional BrimDeck Captions extension mirrors the selected YouTube CC track as it appears, including automatic and creator captions. For another site, click the extension action to enable HTML5 subtitles or captions on that page until navigation. Choose a track in the player first. BrimDeck never changes the language or turns on CC.
 
+## Background YouTube playback
+
+After reloading the extension, refresh open video tabs. Keep CC enabled and the video playing. Check that the island advances on a different tab and with the window minimized. A suspended tab cannot send updates.
+
+The page script observes the player’s existing same-origin timed text responses for the current video using fetch and XMLHttpRequest. The isolated extension keeps one bounded JSON3 cue index in tab memory. These scripts make no additional requests and do not change browser throttling or player settings. A new track request invalidates the previous timing. Hidden playback follows the player clock using a showing text track when available, then the timing index, then caption elements. Visible playback follows the rendered captions. Unsupported formats, frozen elements without timing data, and live streams may not work in the background.
+
 ## Portable package
 
 Use the included `MULAI-DI-SINI.txt` and `Captions/Register.ps1` for a new portable install. This script uses the packaged host. When upgrading, preserve the exact folder already loaded in the browser, including when it lives outside the app directory. Back up its files and copy the new extension files into that same folder. Reload the existing extension and its tabs. Loading a new path can change its ID. See [Enhanced maintenance](enhanced.md) for rollback.
@@ -29,7 +35,7 @@ To remove the bridge, remove the extension, close the browser and run `./scripts
 
 The native host sends the current line, title, artist, playback state, timing, browser name and random session and media identifiers over the local same-user pipe `BrimDeck.Lyrics.v1`. No page addresses, cookies or caption history are collected by the host. The bridge has no network service. Existing BrimDeck lyrics providers retain their own settings.
 
-A visible CC track can have an empty gap. Disabling CC or ending playback releases the caption source. Matching depends on Windows media metadata. Different titles, ambiguous tabs, browser timer throttling, hidden players, embedded frames, custom subtitle renderers and changes to YouTube markup can prevent matching. Only the current caption is available, without a full transcript or per-word timing.
+A visible CC track can have an empty gap. Disabling CC or ending playback releases the caption source. Matching depends on Windows media metadata. Different titles, ambiguous tabs, browser timer throttling, hidden players, embedded frames, custom subtitle renderers and changes to YouTube markup can prevent matching. Only the current cue goes to the native host.
 
 ## Verify
 
@@ -38,7 +44,7 @@ In PowerShell on Windows with Node.js and the .NET 10 SDK, run from the reposito
 ```powershell
 Set-Location scripts/browser-captions
 dotnet build host -c Test -p:DefineConstants=CAPTION_TEST
-node --test captions.test.cjs host.test.cjs
+node --test captions.test.cjs host.test.cjs timeline.test.cjs
 ```
 
 Tests simulate creator and rolling automatic captions, HTML5 track selection, gaps, pause, seek, navigation and browser routing. The native host test uses a separate Windows pipe, checks UTF-8 framing and reconnects after a disconnect. For a live check, compare the island with the selected track, then pause, seek backward, switch to 2× speed, disable CC and switch tabs. Confirm the previous line clears. Repeat with a different caption language and a second browser.

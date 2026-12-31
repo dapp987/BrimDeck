@@ -6,6 +6,9 @@ $PSNativeCommandUseErrorActionPreference = $true
 
 # Require actual passing tests, so a merge cannot silently drop fork coverage.
 $requiredCore = @(
+    'Retired caption generations stay retired after background expiry'
+    'Background CC recovers at double speed without borrowing a paused tab'
+    'Static compact music skips periodic ticks but keeps lyrics, bars and player clocks'
     'Throttled CC drops stale words without flashing the title'
     'Explicit CC off bypasses the heartbeat grace period'
     'Persistent clock mismatch restores provider'
@@ -23,6 +26,14 @@ $requiredCore = @(
     'Enhanced reports upstream releases without installing stock updates'
 )
 $requiredBrowser = @(
+    'Background YouTube follows CC without layout and resyncs on visibility changes'
+    'Background YouTube uses only a showing timed track when the renderer disappears'
+    'Hidden playback uses the selected timeline even when YouTube freezes rendered words'
+    'Caption bridge observes only same-video timed text and drops late language responses'
+    'JSON3 creator cues preserve gaps, independent overlaps and backward seeks'
+    'JSON3 rolling speech respects offsets, append boundaries and window replacements'
+    'JSON3 appends continue adjacent cues without reviving expired text'
+    'JSON3 rejects invalid and excessive inputs and bounds displayed text'
     'Playing CC recovers a throttled heartbeat without polling disabled pages'
     'Music gaps use explicit player signals without guessing from ordinary video titles'
     'YouTube mirrors creator lines, rolling automatic segments, gaps and CC off'
@@ -78,7 +89,7 @@ try {
     }
 
     dotnet build scripts/browser-captions/host -c Test -p:DefineConstants=CAPTION_TEST -v:q
-    node --test --test-reporter=tap scripts/browser-captions/captions.test.cjs scripts/browser-captions/host.test.cjs > "$logs/browser.log"
+    node --test --test-reporter=tap scripts/browser-captions/captions.test.cjs scripts/browser-captions/host.test.cjs scripts/browser-captions/timeline.test.cjs > "$logs/browser.log"
     $passed = Get-Content "$logs/browser.log" | Where-Object { $_ -cmatch '^ok \d+ - ' } |
         ForEach-Object { $_ -replace '^ok \d+ - ', '' }
     foreach ($name in $requiredBrowser) {

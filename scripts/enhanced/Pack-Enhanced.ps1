@@ -71,7 +71,7 @@ try {
         'BrimDeck.exe', 'BrimDeck.dll', 'BrimDeck.Core.dll', 'BrimDeck.Protocol.dll', 'BrimDeck.runtimeconfig.json'
         'coreclr.dll', 'PresentationFramework.dll', 'BrimDeck.Notify.exe', 'brim.exe', 'BrimDeck.Startup.exe'
         'BrimDeck.enhanced', 'Update-Enhanced.ps1', 'Update-Enhanced.cmd', 'LICENSE', 'ThirdPartyNotices.txt', 'MULAI-DI-SINI.txt', 'Captions/Register.ps1', 'Captions/BrimDeck.Captions.exe'
-        'Captions/extension/manifest.json', 'Captions/extension/captions.js', 'Captions/extension/worker.js'
+        'Captions/extension/manifest.json', 'Captions/extension/captions.js', 'Captions/extension/worker.js','Captions/extension/timeline.js','Captions/extension/timedtext.js'
     )
     # Publish shared runtime files last from the ReadyToRun desktop app.
     foreach ($project in 'BrimDeck.Notify','BrimDeck.Cli','BrimDeck') {

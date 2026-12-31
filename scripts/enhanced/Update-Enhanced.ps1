@@ -13,7 +13,7 @@ function Assert-Portable($path, [switch]$Enhanced) {
     if ((Get-Item -LiteralPath $path).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { throw 'Refusing a linked directory.' }
     $required=@('BrimDeck.portable','BrimDeck.exe','BrimDeck.Core.dll','Captions/extension/manifest.json','Captions/BrimDeck.Captions.exe')
     if($Enhanced){$required+=@('BrimDeck.enhanced','Update-Enhanced.ps1','Update-Enhanced.cmd',
-        'Captions/Register.ps1','Captions/extension/captions.js','Captions/extension/worker.js')}
+        'Captions/Register.ps1','Captions/extension/captions.js','Captions/extension/worker.js','Captions/extension/timeline.js','Captions/extension/timedtext.js')}
     $list=@((Get-Content -LiteralPath (Join-Path $path 'BrimDeck.portable')) -replace '\\','/')
     foreach($file in $required){
         if($file -notin $list -or !(Get-Item -LiteralPath (Join-Path $path $file)).Length){

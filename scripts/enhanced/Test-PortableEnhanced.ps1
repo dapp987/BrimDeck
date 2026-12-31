@@ -6,7 +6,7 @@ $base=Join-Path $root 'app'
 $src=Join-Path $root 'BrimDeck-Enhanced'
 $null=New-Item -ItemType Directory -Path $base,$src
 function Fixture($folder,$version){
-    $names=@('BrimDeck.portable','BrimDeck.enhanced','BrimDeck.exe','BrimDeck.Core.dll','Captions/extension/manifest.json','Captions/BrimDeck.Captions.exe','Update-Enhanced.ps1','Update-Enhanced.cmd','Captions/Register.ps1','Captions/extension/captions.js','Captions/extension/worker.js')
+    $names=@('BrimDeck.portable','BrimDeck.enhanced','BrimDeck.exe','BrimDeck.Core.dll','Captions/extension/manifest.json','Captions/BrimDeck.Captions.exe','Update-Enhanced.ps1','Update-Enhanced.cmd','Captions/Register.ps1','Captions/extension/captions.js','Captions/extension/worker.js','Captions/extension/timeline.js','Captions/extension/timedtext.js')
     $null=New-Item -ItemType Directory -Path "$folder/Captions/extension" -Force
     foreach($file in $names){ Set-Content "$folder/$file" $version }
     Set-Content "$folder/BrimDeck.portable" $names
