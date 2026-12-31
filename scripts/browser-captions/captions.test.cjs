@@ -215,3 +215,119 @@ test("Playing CC recovers a throttled heartbeat without polling disabled pages",
     p.events.timeupdate?.();
     assert.equal(p.counts.queries, off);
 });
+
+test("Background YouTube follows CC without layout and resyncs on visibility changes", () => {
+    const p = page();
+    const segment = { textContent: "A", getClientRects: () => [] };
+    p.segments.push(segment);
+    assert.equal(p.advance().text, "");
+    p.context.document.hidden = true;
+    p.events.visibilitychange?.();
+    assert.equal(p.sent.at(-1).text, "A");
+    segment.getClientRects = () => { throw Error("forced layout"); };
+    segment.textContent = "B";
+    p.video.currentTime += 1;
+    p.elapse(1000);
+    p.events.timeupdate();
+    assert.equal(p.sent.at(-1).text, "B");
+    p.video.seeking = true;
+    p.events.seeking();
+    p.video.seeking = false;
+    p.events.seeked();
+    assert.equal(p.sent.at(-1).text, "");
+    segment.textContent = "C";
+    assert.equal(p.advance().text, "C");
+    segment.getClientRects = () => [];
+    p.context.document.hidden = false;
+    p.events.visibilitychange();
+    assert.equal(p.sent.at(-1).text, "");
+    p.toggle(false);
+    const count = p.counts.queries;
+    p.events.visibilitychange();
+    assert.equal(p.counts.queries, count);
+});
+
+test("Background YouTube uses only a showing timed track when the renderer disappears", () => {
+    const p = page();
+    p.context.document.hidden = true;
+    p.player.renderer = null;
+    const track = { kind: "captions", mode: "showing", activeCues: [
+        { startTime: 1, endTime: 3, text: "A" }, { startTime: 4, endTime: 6, text: "B" }
+    ] };
+    p.video.textTracks.push(track);
+    for (const [time, expected] of [[1, "A"], [3, ""], [4, "B"], [6, ""], [2, "A"]]) {
+        p.video.currentTime = time;
+        assert.equal(p.advance().text, expected);
+    }
+    track.mode = "hidden";
+    assert.equal(p.advance().active, false);
+    track.mode = "showing";
+    p.toggle(false);
+    assert.equal(p.advance().active, false);
+});
+
+test("Hidden playback uses the selected timeline even when YouTube freezes rendered words", () => {
+    const p = page();
+    p.context.brimTimeline = raw => raw === "valid" ? t => t < 3 ? "A" : t < 4 ? "" : "B" : null;
+    p.segments.push({ textContent: "A", getClientRects: () => [1] });
+    p.events["brimdeck:timing"]?.({detail:{id:"one",raw:"valid"}});
+    assert.equal(p.advance().text, "A");
+    p.context.document.hidden = true;
+    p.video.currentTime = 3;
+    p.elapse(255);
+    p.events.timeupdate();
+    assert.equal(p.sent.at(-1).text, "");
+    p.video.currentTime = 5;
+    assert.equal(p.advance().text, "B");
+    p.video.seeking = true;
+    assert.equal(p.advance().text, "");
+    p.video.seeking = false;
+    p.player.renderer = null;
+    assert.equal(p.advance().text, "B");
+    p.player.classList = {contains:()=>true};
+    assert.equal(p.advance().active, false);
+    p.player.classList = null;
+    p.toggle(false);
+    assert.equal(p.advance().active, false);
+    p.context.location.search = "?v=two";
+    p.toggle(true);
+    p.events["brimdeck:timing"]({detail:{id:"one",raw:"valid"}});
+    assert.equal(p.advance().active, false);
+    assert.ok(!JSON.stringify(p.sent).includes("valid"));
+});
+
+test("Caption bridge observes only same-video timed text and drops late language responses", async () => {
+    const events = [], pending = [];
+    class Request {
+        open(method, url) { this.url = url; }
+        addEventListener(_, cb) { this.load = cb; }
+        done(text) { this.status = 200; this.responseText = text; this.load?.(); }
+    }
+    const context = {
+        location: new URL("https://www.youtube.com/watch?v=one"), URL, XMLHttpRequest: Request,
+        document: { dispatchEvent(e) { events.push(e.detail); } },
+        CustomEvent: class { constructor(_, options) { this.detail = options.detail; } },
+        fetch(url) { return new Promise(resolve => pending.push(resolve)); }
+    };
+    context.window = context;
+    vm.runInNewContext(fs.readFileSync(__dirname + "/extension/timedtext.js", "utf8"), context);
+    const get = url => { const x = new Request(); x.open("GET", url); return x; };
+    for (const url of ["https://other.example/api/timedtext?v=one", "/other?v=one", "/api/timedtext?v=two"]) get(url).done("outside");
+    assert.equal(events.length, 0);
+    const url = "/api/timedtext?v=one&lang=en&fmt=json3&signature=private";
+    const old = get(url);
+    get(url + "&tlang=id").done("current");
+    old.done("stale");
+    assert.deepEqual(events.filter(e=>e.raw).map(e=>e.raw), ["current"]);
+    assert.ok(!JSON.stringify(events).includes("private"));
+    const response = {ok:true, clone:()=>({text:async()=>"next"})};
+    const promise = context.fetch(url);
+    pending[0](response);
+    assert.equal(await promise, response);
+    await new Promise(setImmediate);
+    assert.equal(events.at(-1).raw, "next");
+    const last = get(url);
+    context.location.search = "?v=two";
+    last.done("late");
+    assert.ok(!events.some(e=>e.raw==="late"));
+});

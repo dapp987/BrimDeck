@@ -1,13 +1,19 @@
 {
   "manifest_version": 3,
   "name": "BrimDeck Captions",
-  "version": "1.0.0",
-  "description": "Mirror visible YouTube captions locally, or click to enable HTML5 captions on this page.",
+  "version": "1.1.0",
+  "description": "Follow YouTube CC locally during background playback, or click to enable HTML5 captions on this page.",
   "permissions": ["activeTab", "scripting", "nativeMessaging"],
   "action": { "default_title": "Enable BrimDeck captions on this page" },
   "background": { "service_worker": "worker.js" },
   "content_scripts": [{
     "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*"],
-    "js": ["captions.js"]
+    "run_at": "document_start",
+    "js": ["timeline.js", "captions.js"]
+  }, {
+    "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*"],
+    "run_at": "document_start",
+    "world": "MAIN",
+    "js": ["timedtext.js"]
   }]
 }

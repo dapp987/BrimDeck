@@ -37,6 +37,18 @@
         }
     }
 
+    // Keep one selected track in this tab. The page cannot publish arbitrary
+    // host frames. Only a time lookup for the current CC-enabled video is used.
+    let timing;
+    if (youtube) document.addEventListener("brimdeck:timing", event => {
+        const { id, raw } = event.detail || {};
+        if (typeof id !== "string" || !id || id !== new URL(location.href).searchParams.get("v") ||
+            typeof raw !== "string" || raw.length > 4194304) return;
+        const lookup = raw && globalThis.brimTimeline?.(raw);
+        timing = lookup ? { id, lookup } : null;
+        if (timing && document.hidden && timer) sample(true);
+    });
+
     let sentAt = 0;
     function send(fields) {
         if (!chrome.runtime?.id) return stop();
@@ -83,6 +95,7 @@
         const identity = youtube ? new URL(location.href).searchParams.get("v") || location.pathname : video?.currentSrc;
         if (current !== video || source !== identity) {
             if (youtube) staleSegments = lastSegments;
+            if (timing && timing.id !== identity) timing = null;
             clear();
             current = video;
             source = identity;
@@ -90,7 +103,10 @@
         }
         if (!video || video.ended || player?.classList?.contains("ad-showing")) return clear();
         let text;
-        if (youtube) {
+        const track = (!youtube || document.hidden) && showing(video);
+        if (youtube && document.hidden && !track && timing?.id === identity) {
+            text = timing.lookup(video.currentTime);
+        } else if (youtube && !track) {
             if (!container) return clear();
             // The SPA can leave the previous frame mounted across navigation or a seek.
             // Rolling captions refresh one segment at a time, including on reused nodes.
@@ -101,11 +117,12 @@
             text = segments.filter(node => {
                 if (staleSegments.get(node) === node.textContent) return false;
                 staleSegments.delete(node);
-                return node.getClientRects().length;
+                // A hidden tab can keep updating text without painting any boxes.
+                return document.hidden || node.getClientRects().length;
             })
                 .map(node => node.textContent).join(" ");
         } else {
-            const track = showing(video);
+            if (!track) return clear();
             track.addEventListener?.("cuechange", sample);
             // Brave can retain the previous active cue on a paused seek to its exact end.
             const position = video.currentTime;
@@ -146,11 +163,20 @@
     for (const event of ["play", "pause", "seeking", "seeked", "ended", "loadedmetadata", "emptied"])
         document.addEventListener(event, sample, true);
     // Brave can delay a background tab's interval for several seconds. Use
-    // playback events only to recover a missed heartbeat, never to poll idle tabs.
+    // playback events for missed heartbeats and hidden cue changes only.
+    let checkedAt = 0;
     document.addEventListener("timeupdate", () => {
-        if (timer && previous && !current.paused && Date.now() - sentAt >= 750) sample(true);
+        if (!timer || !current || current.paused) return;
+        const now = Date.now();
+        if (now - checkedAt < 100) return;
+        checkedAt = now;
+        if (now - sentAt >= 750) sample(true);
+        else if (timing && document.hidden && previous && !current.seeking &&
+            timing.lookup(current.currentTime) !== previous.text) sample();
     }, true);
     if (youtube) {
+        document.addEventListener("visibilitychange", () => { if (timer) sample(true); });
+        document.addEventListener("DOMContentLoaded", sample, { once: true });
         document.addEventListener("yt-navigate-finish", sample, true);
         document.addEventListener("yt-player-updated", sample, true);
     }
