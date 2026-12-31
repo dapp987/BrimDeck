@@ -13,6 +13,29 @@
     const observer = new MutationObserver(sample);
 
     let running = false, button, watchedPlayer;
+    let musicTracks;
+    const liveTracks = new Set();
+
+    function watchMusicTracks(tracks) {
+        if (tracks === musicTracks) return;
+        musicTracks?.removeEventListener?.("change", sample);
+        musicTracks = tracks;
+        musicTracks?.addEventListener?.("change", sample);
+    }
+
+    function watchCues(tracks) {
+        for (const old of liveTracks) {
+            if (tracks?.includes(old)) continue;
+            old.removeEventListener?.("cuechange", sample);
+            liveTracks.delete(old);
+        }
+        for (const track of tracks || []) {
+            if (liveTracks.has(track)) continue;
+            track.addEventListener?.("cuechange", sample);
+            liveTracks.add(track);
+        }
+    }
+
     const controls = new MutationObserver(sample);
     const structure = new MutationObserver(records => {
         // Ignore unrelated player mutations such as the elapsed time readout.
@@ -58,23 +81,67 @@
     }
 
     function clear() {
-        if (previous) send({ ...previous, active: false, text: "" });
+        if (previous) {
+            const { romanization, translation, ...old } = previous;
+            send({ ...old, active: false, text: "" });
+        }
         previous = null;
     }
 
-    function showing(video) {
-        return [...video.textTracks].find(track =>
-            track.mode === "showing" && ["subtitles", "captions"].includes(track.kind));
+    function showing(track) {
+        return track.mode === "showing" && (track.kind === "subtitles" || track.kind === "captions");
+    }
+
+    function role(track) {
+        const label = clean(track.label);
+        if (/^(?:romaji|romanization|romanisation|pinyin)$/i.test(label)) return "romanization";
+        if (/^translation$|\(translation\)$/i.test(label)) return "translation";
+    }
+
+    function currentCues(track, position) {
+        // Brave can retain a cue on a paused seek to its exact end.
+        return [...(track.activeCues || [])].filter(cue =>
+            cue.startTime <= position && position < cue.endTime);
+    }
+
+    const cueText = cue => clean(cue.getCueAsHTML?.().textContent ?? cue.text);
+
+    function readTracks(tracks, position) {
+        const primary = tracks.find(track => !role(track)) || tracks[0];
+        const cues = currentCues(primary, position);
+        const result = { text: clean(cues.map(cueText).join(" ")) };
+        // Only align one-to-one rows. Language names or neighbouring lines alone
+        // do not establish that a cue is an alternate rendering of this text.
+        if (tracks.length === 1 || cues.length !== 1 || !result.text || role(primary)) return result;
+        const [main] = cues;
+        for (const track of tracks) {
+            const key = role(track);
+            if (!key || result[key]) continue;
+            const active = currentCues(track, position);
+            if (active.length !== 1 || active[0].startTime !== main.startTime ||
+                active[0].endTime !== main.endTime) continue;
+            const alternate = cueText(active[0]).slice(0, 1024);
+            if (alternate && alternate !== result.text && alternate !== result.romanization &&
+                alternate !== result.translation) result[key] = alternate;
+        }
+        return result;
     }
 
     function sample(heartbeat = false) {
         if (!running) return;
         const player = youtube && document.querySelector("#movie_player");
         const cc = player && player.querySelector(".ytp-subtitles-button");
+        // Music may expose a timed track without a CC control. Never infer
+        // timings from an unsynced lyrics panel or enable a track ourselves.
+        const musicVideo = musicSite && (player?.querySelector("video.html5-main-video") ||
+            document.querySelector("ytmusic-player video, ytmusic-player audio"));
+        if (musicSite) watchMusicTracks(musicVideo?.textTracks);
         if (youtube) {
-            const enabled = cc?.getAttribute("aria-pressed") === "true";
+            const enabled = cc?.getAttribute("aria-pressed") === "true" ||
+                (musicSite && Array.from(musicTracks || []).some(showing));
             watchPlayer(enabled ? null : player, cc);
             if (!enabled) {
+                watchCues();
                 clearInterval(timer);
                 timer = null;
                 observer.disconnect();
@@ -83,8 +150,8 @@
             }
         }
         if (!timer) timer = setInterval(() => sample(true), 500);
-        const videos = youtube ? [] : [...document.querySelectorAll("video, audio")].filter(v => !v.ended && showing(v));
-        const video = youtube ? player?.querySelector("video.html5-main-video")
+        const videos = youtube ? [] : [...document.querySelectorAll("video, audio")].filter(v => !v.ended && [...v.textTracks].some(showing));
+        const video = youtube ? musicVideo || player?.querySelector("video.html5-main-video")
             : videos.find(v => !v.paused) || videos[0];
         const container = player && player.querySelector(".ytp-caption-window-container, #ytp-caption-window-container");
         if (container !== observed) {
@@ -101,17 +168,27 @@
             source = identity;
             media = newId();
         }
-        if (!video || video.ended || player?.classList?.contains("ad-showing")) return clear();
-        let text;
-        const track = (!youtube || document.hidden) && showing(video);
-        if (youtube && document.hidden && !track && timing?.id === identity) {
+        if (!video || video.ended || player?.classList?.contains("ad-showing")) {
+            watchCues();
+            return clear();
+        }
+        if (youtube) {
+            // This must also run when timing data is driving a hidden tab.
+            if (video.seeking && !seeking) staleSegments = lastSegments;
+            seeking = video.seeking;
+        }
+        let text, alternate;
+        const tracks = (!youtube || musicSite || document.hidden) && [...video.textTracks].filter(showing);
+        watchCues(tracks || null);
+        if (tracks?.length) {
+            alternate = readTracks(tracks, video.currentTime);
+            text = alternate.text;
+        } else if (youtube && document.hidden && timing?.id === identity) {
             text = timing.lookup(video.currentTime);
-        } else if (youtube && !track) {
+        } else if (youtube) {
             if (!container) return clear();
             // The SPA can leave the previous frame mounted across navigation or a seek.
             // Rolling captions refresh one segment at a time, including on reused nodes.
-            if (video.seeking && !seeking) staleSegments = lastSegments;
-            seeking = video.seeking;
             const segments = [...container.querySelectorAll(".ytp-caption-segment")];
             lastSegments = new WeakMap(segments.map(node => [node, node.textContent]));
             text = segments.filter(node => {
@@ -121,15 +198,7 @@
                 return document.hidden || node.getClientRects().length;
             })
                 .map(node => node.textContent).join(" ");
-        } else {
-            if (!track) return clear();
-            track.addEventListener?.("cuechange", sample);
-            // Brave can retain the previous active cue on a paused seek to its exact end.
-            const position = video.currentTime;
-            text = [...(track.activeCues || [])]
-                .filter(cue => cue.startTime <= position && position < cue.endTime)
-                .map(cue => cue.getCueAsHTML?.().textContent ?? cue.text).join(" ");
-        }
+        } else return clear();
         const metadata = navigator.mediaSession?.metadata;
         const title = clean(metadata?.title || document.title.replace(/ - YouTube$/, "")).slice(0, 384);
         const fields = {
@@ -142,9 +211,12 @@
             text: video.seeking ? "" : clean(text).slice(0, 1024)
         };
         if (!fields.title) return clear();
+        if (fields.text && alternate?.romanization) fields.romanization = alternate.romanization;
+        if (fields.text && alternate?.translation) fields.translation = alternate.translation;
         if (previous && heartbeat !== true &&
             previous.title === fields.title && previous.artist === fields.artist &&
             previous.music === fields.music && previous.seeking === fields.seeking &&
+            previous.romanization === fields.romanization && previous.translation === fields.translation &&
             previous.text === fields.text && previous.paused === fields.paused &&
             Math.abs(previous.position - fields.position) < 1) return;
         previous = fields;
@@ -154,6 +226,8 @@
     function stop() {
         running = false;
         watchPlayer(null, null);
+        watchCues();
+        watchMusicTracks(null);
         clearInterval(timer);
         timer = null;
         observed = null;

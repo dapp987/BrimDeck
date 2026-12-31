@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BrimDeck Captions",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Follow YouTube CC locally during background playback, or click to enable HTML5 captions on this page.",
   "permissions": ["activeTab", "scripting", "nativeMessaging"],
   "action": { "default_title": "Enable BrimDeck captions on this page" },

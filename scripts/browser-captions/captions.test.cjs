@@ -17,7 +17,7 @@ function page(youtube = true, enabled = true, site = "www.youtube.com") {
     };
     const document = {
         title: "Demo - YouTube",
-        querySelector: s => { counts.queries++; return s.includes("movie_player") ? player : video; },
+        querySelector: s => { counts.queries++; return s.includes("movie_player") ? player : s.includes("tab-renderer") ? player.pane : video; },
         querySelectorAll: () => [video],
         addEventListener: (key, fn) => events[key] = fn
     };
@@ -36,7 +36,7 @@ function page(youtube = true, enabled = true, site = "www.youtube.com") {
         }
     };
     vm.runInNewContext(fs.readFileSync(__dirname + "/extension/captions.js", "utf8"), context);
-    return { sent, counts, toggle(on) { cc.enabled = on; listeners.get(cc)?.fn([]); }, video, player, segments, cc, events, context, elapse(ms) { time += ms; }, advance(ms = 500) { time += ms; if (tick) { counts.ticks++; tick(); } return sent.at(-1); } };
+    return { sent, counts, change(node) { listeners.get(node)?.fn([]); }, toggle(on) { cc.enabled = on; listeners.get(cc)?.fn([]); }, video, player, segments, cc, events, context, elapse(ms) { time += ms; }, advance(ms = 500) { time += ms; if (tick) { counts.ticks++; tick(); } return sent.at(-1); } };
 }
 
 test("YouTube mirrors creator lines, rolling automatic segments, gaps and CC off", () => {
@@ -330,4 +330,173 @@ test("Caption bridge observes only same-video timed text and drops late language
     context.location.search = "?v=two";
     last.done("late");
     assert.ok(!events.some(e=>e.raw==="late"));
+});
+
+test("YouTube Music follows showing timed lyrics without CC and sleeps between tracks", () => {
+    const p = page(true, false, "music.youtube.com");
+    const tracks = p.video.textTracks = [];
+    const events = {};
+    tracks.addEventListener = (key, fn) => events[key] = fn;
+    tracks.removeEventListener = key => delete events[key];
+    p.events.loadedmetadata();
+    assert.equal(p.advance(), undefined);
+    const a = {startTime:1, endTime:3, text:"A"}, b = {startTime:4, endTime:6, text:"B"};
+    const track = {kind:"subtitles", mode:"showing", activeCues:[a,b]};
+    tracks.push(track);
+    events.change?.();
+    const first = p.sent.at(-1);
+    assert.equal(first?.text, "A");
+    assert.equal(first.music, true);
+    p.context.document.hidden = true;
+    p.video.playbackRate = 2;
+    for (const [time, expected] of [[3, ""], [4, "B"], [6, ""], [1, "A"]]) {
+        p.video.currentTime = time;
+        assert.equal(p.advance().text, expected);
+    }
+    p.video.paused = true;
+    p.video.seeking = true;
+    p.events.seeking();
+    assert.equal(p.sent.at(-1).text, "");
+    p.video.seeking = false;
+    p.events.seeked();
+    assert.equal(p.sent.at(-1).text, "A");
+    track.mode = "disabled";
+    events.change();
+    assert.equal(p.sent.at(-1).active, false);
+    const ticks = p.counts.ticks;
+    p.advance();
+    assert.equal(p.counts.ticks, ticks);
+    p.events.pagehide();
+    assert.deepEqual(Object.keys(events), []);
+});
+
+test("HTML5 secondary cues require a showing labelled track with identical timing", () => {
+    const p = page(false);
+    const make = (label, text, startTime=1, mode="showing") => ({
+        label, kind:"subtitles", mode, activeCues:[{startTime, endTime:3, text}]
+    });
+    const trans = make("English (Translation)", "Translated");
+    const rom = make("Romaji","Romanized");
+    p.video.textTracks.push(trans, make("Original", "Main"), rom, make("Unknown", "Other"));
+    const first = p.advance();
+    assert.equal(first.text, "Main");
+    assert.equal(first.romanization, "Romanized");
+    assert.equal(first.translation, "Translated");
+    trans.activeCues[0].startTime = 0;
+    rom.activeCues[0].text = " Main ";
+    p.events.pause();
+    assert.equal(p.sent.at(-1).translation, undefined);
+    assert.equal(p.sent.at(-1).romanization, undefined);
+    trans.activeCues[0].startTime = 1;
+    rom.mode = "hidden";
+    assert.equal(p.advance().romanization, undefined);
+    p.video.seeking = true;
+    assert.equal(p.advance().translation, undefined);
+    p.video.seeking = false;
+    p.video.currentTime = 3;
+    assert.equal(p.advance().translation, undefined);
+    p.video.currentTime = 1;
+    assert.equal(p.advance().translation, "Translated");
+    p.events.pagehide();
+    assert.equal(p.sent.at(-1).translation, undefined);
+});
+
+test("Returning from a hidden YouTube seek suppresses stale rendered words", () => {
+    const p = page();
+    p.context.brimTimeline = () => t => t >= 4 ? "B" : "A";
+    p.events["brimdeck:timing"]({detail:{id:"one",raw:"valid"}});
+    p.segments.push({textContent:"A",getClientRects:()=>[1]});
+    assert.equal(p.advance().text, "A");
+    p.context.document.hidden = true;
+    p.video.seeking = true;
+    p.events.seeking();
+    p.video.currentTime = 5;
+    p.video.seeking = false;
+    p.events.seeked();
+    assert.equal(p.sent.at(-1).text, "B");
+    p.context.document.hidden = false;
+    p.events.visibilitychange();
+    assert.notEqual(p.sent.at(-1).text, "A");
+    p.segments[0].textContent = "B";
+    assert.equal(p.advance().text, "B");
+});
+
+test("Native messages drop secondary rows before shortening oversized UTF8 captions", () => {
+    let receive;
+    const output = [];
+    const runtime = {
+        id: "test",
+        onMessage: { addListener(fn) { receive = fn; } },
+        connectNative: () => ({onDisconnect:{addListener(){}}, postMessage: m => output.push(m)})
+    };
+    vm.runInNewContext(fs.readFileSync(__dirname + "/extension/worker.js", "utf8"), {
+        navigator: { brave:true }, chrome: { runtime, action: { onClicked: { addListener() {} } } },
+        clearTimeout() {}, setTimeout() {}, TextEncoder
+    });
+    const send = fields => receive(fields,{id:"test",tab:{},frameId:0});
+    const main = "界".repeat(1024);
+    send({text:main, translation:main, romanization:main});
+    assert.equal(output[0]?.text, main);
+    assert.ok(Buffer.byteLength(JSON.stringify(output[0])) < 8192);
+    send({text:"😀".repeat(3000),translation:"T",romanization:"R"});
+    const cut = output[1];
+    assert.ok(cut.text.length > 0 && cut.text.endsWith("😀"));
+    assert.ok(Buffer.byteLength(JSON.stringify(cut)) < 8192);
+    assert.equal(cut.translation,undefined);
+    assert.equal(cut.romanization,undefined);
+    send({title:main.repeat(3),text:"oversize"});
+    assert.equal(output.length,2);
+    send({text:"A",translation:"B",romanization:"C"});
+    assert.equal(output.at(-1).translation,"B");
+    assert.equal(output.at(-1).romanization,"C");
+});
+
+test("YouTube Music only forwards the current synchronized lyric row and clears on tab changes", () => {
+    const p = page(true, false, "music.youtube.com");
+    let list, active;
+    const pane = p.player.pane = {
+        getAttribute: () => "MUSIC_PAGE_TYPE_TRACK_LYRICS",
+        querySelector: key => key === ".synced-lyrics-vlist" ? list : { textContent:"Plain whole track" }
+    };
+    p.events.loadedmetadata();
+    assert.equal(p.advance(), undefined);
+    const main = { textContent: "A" };
+    const roman = { textContent: "Reading" };
+    const translation = { textContent: "Translation" };
+    active = { querySelector: key => key.includes("romaji") ? roman :
+        key.includes("translation") ? translation : main };
+    list = { querySelector: key => key === ".synced-line.current .text-lyrics" && active };
+    p.change(pane);
+    const first = p.sent.at(-1);
+    assert.equal(first?.text, "A");
+    assert.equal(first.romanization, "Reading");
+    assert.equal(first.translation, "Translation");
+    p.context.document.hidden = true;
+    p.video.currentTime = 3;
+    const row = active;
+    active = null;
+    p.change(list);
+    assert.equal(p.sent.at(-1).text, "");
+    assert.equal(p.sent.at(-1).translation, undefined);
+    p.video.currentTime = 4;
+    main.textContent = "B";
+    active = row;
+    p.change(list);
+    assert.equal(p.sent.at(-1).text, "B");
+    p.context.location.search = "?v=two";
+    assert.notEqual(p.advance().text, "B");
+    main.textContent = "C";
+    p.change(list);
+    assert.equal(p.sent.at(-1).text, "C");
+    p.video.seeking = true;
+    p.events.seeking();
+    p.video.seeking = false;
+    p.events.seeked();
+    assert.notEqual(p.sent.at(-1).text, "C");
+    list = null;
+    p.change(pane);
+    assert.equal(p.sent.at(-1).active, false);
+    const ticks = p.counts.ticks;
+    p.advance();
+    assert.equal(p.counts.ticks, ticks);
 });
