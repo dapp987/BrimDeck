@@ -20,5 +20,20 @@ internal static class SecondaryLyricsTests
             At(1).Text == "T" && At(1).Count == 1 && At(1).Depth(1) == 16 && At(3).Depth(1) == 0);
         settings.MusicSecondaryTranslation = false;
         check("Hidden secondary rows occupy no space", At(1).Count == 0);
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            string path = Path.Combine(dir.FullName, "song.lrc");
+            File.WriteAllText(path, "[00:01.00]A\n[00:04.00]B\n[00:08.00]C");
+            File.WriteAllText(Path.ChangeExtension(path, "roman.lrc"), "[00:01.00]R\n[00:04.01]wrong\n[00:08.00]S");
+            File.WriteAllText(Path.ChangeExtension(path, "translation.lrc"), "[00:01.00]T\n[00:04.00]U");
+            check("Local companion lyrics attach only to exact timestamps across Windows players",
+                !LocalLyricFiles.IsCandidate(Path.ChangeExtension(path, "roman.lrc"))
+                && !LocalLyricFiles.IsCandidate(Path.ChangeExtension(path, "translation.lrc"))
+                && LocalLyricFiles.LoadWithSecondary(path, 10, "demo")?.Lines is
+                    [{ Romanization: "R", Translation: "T" }, { Romanization: "", Translation: "U" }, { Romanization: "S", Translation: "" }]
+                && LocalLyricFiles.Load(path,10,"demo")!.Lines.All(l => l.Romanization == "" && l.Translation == ""));
+        }
+        finally { dir.Delete(true); }
     }
 }

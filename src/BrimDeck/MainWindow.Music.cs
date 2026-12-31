@@ -343,7 +343,7 @@ public partial class MainWindow
     private bool PausedHides(PausedMusicHide part) => _mediaTrack?.State == MediaState.Paused && (Settings.MusicPausedHide == part || Settings.MusicPausedHide == PausedMusicHide.Both);
     // Aeri can announce a stopped track before playback starts with identical metadata.
     // Wait for an active snapshot so retries never reuse a stopped one.
-    private static bool StoppedAeri(MediaTrack? track) => track is { State: MediaState.Stopped } && AeriLyrics.IsAeri(track);
+    private static bool StoppedAeri(MediaTrack? track) => track is { State: MediaState.Stopped } && (AeriLyrics.IsAeri(track) || LimusicLyrics.IsLimusic(track));
     private string LyricsKey(MediaTrack? track) => NeedsLyrics && track is not null && !StoppedAeri(track)
         ? string.Join("\n", track.Id, track.SongKey, track.SongId, track.EmbeddedLyrics, Settings.MusicSecondaryLyrics.ToString()) : "";
     private async void UpdateLyrics()
@@ -354,7 +354,7 @@ public partial class MainWindow
         var requested = _mediaTrack;
         // NetEase's song/detail can fill a blank artist or album after the song's lyrics are shown (MediaRouting.FillDetails):
         // the lyrics found stay, and are not looked up again.
-        if (key.Length > 0 && requested is not null && _lyricsTrack is { } known && (_lyrics.Lines.Count > 0 || _lyrics.Instrumental)
+        if (key.Length > 0 && _lyricsKey.EndsWith("\n" + Settings.MusicSecondaryLyrics, StringComparison.Ordinal) && requested is not null && _lyricsTrack is { } known && (_lyrics.Lines.Count > 0 || _lyrics.Instrumental)
             && MediaRouting.OnlyDetailsFilled(known, requested))
         { _lyricsKey = key; _lyricsTrack = requested; return; }
         _lyricsKey = key; _lyricsRequest?.Cancel(); _lyricsRequest?.Dispose(); _lyricsRequest = null;
@@ -379,7 +379,7 @@ public partial class MainWindow
         for (int attempt = 0; ; attempt++)
         {
             Lyrics lyrics;
-            try { lyrics = await _app.Lyrics.FindAsync(requested, true, request.Token); }
+            try { lyrics = await _app.Lyrics.FindAsync(requested, true, request.Token, Settings.MusicSecondaryLyrics); }
             catch (OperationCanceledException) { return; }
             catch (Exception)
             {
@@ -392,7 +392,12 @@ public partial class MainWindow
             bool own = lyrics.Source == LyricsService.LocalSource || (requested.IsAppleMusic ? lyrics.Source == LyricsService.AppleSource
                 : !requested.IsKugou || lyrics.Source == LyricsService.KugouLocalSource);
             // Aeri may write its cache after SMTC announces a track. Keep the fallback visible during two bounded retries.
-            if (attempt < 2 && AeriLyrics.IsAeri(requested) && lyrics.Source is not (AeriLyrics.Source or LyricsService.LocalSource))
+            bool cachedPlayer = AeriLyrics.IsAeri(requested) || LimusicLyrics.IsLimusic(requested);
+            bool awaitingCache = cachedPlayer && lyrics.Source is not (AeriLyrics.Source or LimusicLyrics.Source or LyricsService.LocalSource);
+            bool awaitingExtras = Settings.MusicSecondaryLyrics && (Settings.MusicRomanization || Settings.MusicSecondaryTranslation)
+                && lyrics.Source is AeriLyrics.Source or LimusicLyrics.Source
+                && !lyrics.Lines.Any(line => line.Romanization.Length > 0 || line.Translation.Length > 0);
+            if (attempt < 2 && (awaitingCache || awaitingExtras))
             {
                 ShowLyrics(lyrics, requested);
                 try { await Task.Delay(TimeSpan.FromSeconds(attempt == 0 ? 3 : 12), request.Token); }
@@ -465,7 +470,7 @@ public partial class MainWindow
     // What of the lyrics the page is built from (RenderMusic): timed lyrics fill its lines as the song plays, so other timed
     // lyrics build no new page; untimed lyrics are shown whole.
     private object LyricsForm(Lyrics lyrics) => lyrics.Synced && lyrics.Lines.Count > 0 && (_mediaTrack?.HasTimeline == true || _kugouClock.Active)
-        ? (lyrics.HasTranslations ? "bilingual" : "timed") : lyrics;
+        ? (lyrics.HasTranslations || Settings.MusicSecondaryLyrics && lyrics.Lines.Any(l => l.Romanization.Length > 0) ? "bilingual" : "timed") : lyrics;
     private void LocalLyricsWritten() => Dispatcher.BeginInvoke(() => _localLyricsWritten?.TrySetResult());
     // The lyric file the last lookup found in the user's folders (null: none).
     private LocalLyricEntry? _localLyric;
@@ -737,7 +742,10 @@ public partial class MainWindow
         // equalizer under them, as the column layout draws them without a lyrics column (bare).
         bool bare = !Settings.MusicPageCover && !Settings.LyricsEnabled;
         bool splitLyrics = Settings.MusicLyricsLayout == MusicLyricsLayout.Columns && !bare;
-        bool bilingual = hasLyrics && (Settings.MusicSecondaryLyrics || Settings.MusicLyricsTranslation && _lyrics.HasTranslations);
+        bool bilingual = hasLyrics && (Settings.MusicSecondaryLyrics
+            ? (_browserCaption != null || _lyrics.Lines.Any(line => Settings.MusicRomanization && line.Romanization.Length > 0
+                || Settings.MusicSecondaryTranslation && line.Translation.Length > 0))
+            : Settings.MusicLyricsTranslation && _lyrics.HasTranslations);
         if (bilingual && !splitLyrics)
         {
             layout = layout.WithTranslationRoom();
@@ -2000,6 +2008,7 @@ public partial class MainWindow
             : LyricSweepAt(track, now, position);
         _karaokeWords = words;
         string currentLine;
+        bool secondaryChanged = false;
         if (page && _lyricCurrent is not null)
         {
             // The current line and as many lines before and after it as the window has; before the timeline comes they stand at
@@ -2015,8 +2024,7 @@ public partial class MainWindow
 #endif
             UpdateTimedLyrics(window.Current, window.Before, window.After, Settings.MusicSecondaryLyrics ? window.Secondary(Settings).Text : Settings.MusicLyricsTranslation ? window.Translation : "", words, preview is null ? Animated(sweep) : sweep with { Rate = 0 });
         }
-        else currentLine = CurrentLyrics(track).Current;
-        bool secondaryChanged = !_expanded && RefreshSecondary(track, currentLine);
+        else currentLine = _expanded ? CurrentLyrics(track).Current : CompactCurrentLine(track, out secondaryChanged);
         // While a track change's title shows in the lyric's place (_trackInPart), the line waits; the row is built again when it ends.
 #if MEM_BENCH
         if ((MemBench.Hold & 32) != 0 && _expanded) return;
@@ -2235,8 +2243,7 @@ public partial class MainWindow
         var mode = CompactTextMode;
         if (mode == CompactMusicText.None) return "";
         if (mode == CompactMusicText.Title) return TrackCaption(track);
-        var current = CurrentLyrics(track).Current;
-        RefreshSecondary(track, current);
+        var current = CompactCurrentLine(track, out _);
         _compactLyric = CompactCue(track, current);
         return _compactLyric.Length > 0 ? _compactLyric : TrackCaption(track);
     }

@@ -381,7 +381,7 @@ public partial class MainWindow
     private FrameworkElement UntimedLyricsText(double font, double line, TextAlignment align)
     {
         bool instrumental = _lyrics.Instrumental && _lyrics.Lines.Count == 0;
-        if (instrumental || !Settings.MusicLyricsTranslation || !_lyrics.HasTranslations)
+        if (instrumental || !Settings.MusicSecondaryLyrics && (!Settings.MusicLyricsTranslation || !_lyrics.HasTranslations))
         {
             var text = UI.Line(instrumental ? "♪" : string.Join("\n", _lyrics.Lines.Select(lyric => lyric.Text)), font, Look.Secondary);
             text.TextWrapping = TextWrapping.Wrap; text.TextAlignment = align;
@@ -397,8 +397,11 @@ public partial class MainWindow
             text.TextWrapping = TextWrapping.Wrap; text.TextAlignment = align;
             text.LineHeight = line; text.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
             panel.Children.Add(text);
-            if (lyric.Translation.Length == 0) continue;
-            var trans = UI.Line(lyric.Translation, transFont, Look.Secondary);
+            string extra = Settings.MusicSecondaryLyrics
+                ? new LyricWindow([], lyric.Text, [], lyric.Translation) { Romanization = lyric.Romanization }.Secondary(Settings).Text
+                : lyric.Translation;
+            if (extra.Length == 0) continue;
+            var trans = UI.Line(extra, transFont, Look.Secondary);
             trans.TextWrapping = TextWrapping.Wrap; trans.TextAlignment = align;
             trans.LineHeight = transLine; trans.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
             trans.Margin = new Thickness(0, 0, 0, 2);

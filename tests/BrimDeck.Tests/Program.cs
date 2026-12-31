@@ -9,6 +9,8 @@ Directory.CreateDirectory(root);
 try
 {
     SecondaryLyricsTests.Run(Check);
+    await LimusicTests.Run(Check);
+    await PlayerCompatibilityTests.Run(Check);
     await ForkLyricsTests.Run(root, Check);
     ClipboardSyncTests.Run(Check);
     LocalCopiesTests.Run(Check);

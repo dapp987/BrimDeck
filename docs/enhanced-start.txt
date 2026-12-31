@@ -23,3 +23,6 @@ Pembaruan Enhanced
    & "C:\lokasi\BrimDeck-Enhanced\Update-Enhanced.ps1" -Rollback (Read-Host 'Lokasi cadangan')
 
 Panduan lengkap ada di docs/enhanced.md di repo.
+
+Lirik tambahan opsional
+Di Music > Style, pilih Middle text → Lyrics. Nyalakan Secondary lyrics untuk menampilkan Romanization dan Translation jika tersedia. Keduanya bisa dipilih terpisah. Fitur ini tidak membuat terjemahan baru. Pada Windows, pilih sesi pemutar yang sesuai. Aeri dan limusic memerlukan cache lirik tersinkron. Pemutar lain dapat memakai berkas lokal di Music > Local lyrics, misalnya Song.lrc dengan Song.roman.lrc dan Song.translation.lrc yang memakai waktu sama. Muat ulang ekstensi dan tab video setelah pembaruan.

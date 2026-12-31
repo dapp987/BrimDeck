@@ -12,13 +12,21 @@ public partial class MainWindow
     private int SecondaryRows => Settings.MusicSecondaryLyrics && CompactTextMode == CompactMusicText.Lyrics
         && EffectiveStyle != CompactStyle.Line && !CompactColumnMode ? _secondary.Count : 0;
 
-    private bool RefreshSecondary(MediaTrack track, string primary)
+    private string CompactCurrentLine(MediaTrack track, out bool resized)
     {
+        resized = false;
         if (!Settings.MusicSecondaryLyrics || !CompactLyrics || _trackInPart || PausedHides(PausedMusicHide.Text)
-            || _seekPreview.Pending is not null || BrowserSeeking || primary.Length == 0 || primary == "♪")
-            return SetSecondary(default);
+            || _seekPreview.Pending is not null || BrowserSeeking || CompactColumnMode)
+        {
+            if (_secondary.Count > 0) resized = SetSecondary(default);
+            return CurrentLyrics(track).Current;
+        }
+        // Resolve all three strings from one clock sample, even across a fast seek.
         var current = CurrentLyricWindow(track, track.Position(DateTimeOffset.UtcNow), 0, 0);
-        return SetSecondary(current.Current == primary ? current.Secondary(Settings) : default);
+        var next = current.Secondary(Settings);
+        bool sameTextNeedsFit = _secondary != next && current.Current == _compactLyric && TextFollowsLength;
+        resized = SetSecondary(next) || sameTextNeedsFit;
+        return current.Current;
     }
 
     private bool SetSecondary(SecondaryLines value)
@@ -34,7 +42,7 @@ public partial class MainWindow
         }
         if (_firstExtra is not null) SetCompactLine(_firstExtra, value.First);
         if (_secondExtra is not null) SetCompactLine(_secondExtra, value.Second);
-        return TextFollowsLength;
+        return false;
     }
 
     private FrameworkElement StackLyrics(MusicMarquee title, double room, CompactMusicLayout layout, double scale)

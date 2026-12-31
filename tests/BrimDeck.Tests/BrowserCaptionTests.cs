@@ -17,6 +17,15 @@ internal static class BrowserCaptionTests
                 duration = 20, position, paused, active, text });
             captions.Receive(bytes, now);
         }
+        var bilingual = new BrowserCaptions();
+        bilingual.Receive(JsonSerializer.SerializeToUtf8Bytes(new { browser = "chrome", session = "tab", media = "one",
+            sequence = 1, at = now.ToUnixTimeMilliseconds(), title = "Demo", artist = "Test", duration = 20,
+            position = 1, paused = false, active = true, text = "A", romanization = "R", translation = "T" }), now);
+        var activePair = bilingual.Match(song, now);
+        check("Browser secondary rows expire with their exact active cue",
+            activePair is { Text: "A", Romanization: "R", Translation: "T" }
+            && bilingual.Match(song, now.AddSeconds(2), previous: activePair) is { Text: "", Romanization: null, Translation: null }
+            && bilingual.Match(song with { Title = "Other" }, now) == null);
         var hinted = new BrowserCaptions();
         void Hint(int sequence, string media, bool music, bool seeking = false) =>
             hinted.Receive(JsonSerializer.SerializeToUtf8Bytes(new { browser = "chrome", session = "tab", media, sequence,

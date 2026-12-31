@@ -536,12 +536,12 @@ public sealed partial class LyricsService : IDisposable
     internal string? AeriDataDirectory { get; init; }
     // Lyrics from the user's lyric folders for the track, read from their file. Untimed ones are returned too: the caller
     // uses them only when no timed lyrics are found elsewhere.
-    public async Task<Lyrics?> FindLocalAsync(MediaTrack track, CancellationToken token)
+    public async Task<Lyrics?> FindLocalAsync(MediaTrack track, CancellationToken token, bool secondary = false)
     {
         if (Local?.Find(track) is not { } entry) return null;
         try
         {
-            var lyrics = await Task.Run(() => LocalLyricFiles.Load(entry.Path, track.Duration.TotalSeconds, LocalSource), token);
+            var lyrics = await Task.Run(() => secondary ? LocalLyricFiles.LoadWithSecondary(entry.Path, track.Duration.TotalSeconds, LocalSource) : LocalLyricFiles.Load(entry.Path, track.Duration.TotalSeconds, LocalSource), token);
             return lyrics is { } found && (found.Lines.Count > 0 || found.Instrumental) ? found : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
@@ -551,9 +551,11 @@ public sealed partial class LyricsService : IDisposable
         if (!enabled) return Lyrics.Empty;
         // Timed lyrics from the user's own folders come before everything else. Untimed ones wait for timed lyrics from
         // elsewhere and are shown only when there are none.
-        var local = await FindLocalAsync(track, token);
+        var local = await FindLocalAsync(track, token, secondary);
         if (local is { Synced: true } || local is { Instrumental: true }) return local;
-        var found = await AeriLyrics.FindAsync(track, token, AeriDataDirectory) ?? await FindElsewhereAsync(track, token);
+        var found = await AeriLyrics.FindAsync(track, token, AeriDataDirectory, secondary)
+            ?? await LimusicLyrics.FindAsync(track, token, secondary)
+            ?? await FindElsewhereAsync(track, token);
         return local is not null && found.Lines.Count == 0 && !found.Instrumental ? local : found;
     }
     private async Task<Lyrics> FindElsewhereAsync(MediaTrack track, CancellationToken token)

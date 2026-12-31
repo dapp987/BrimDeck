@@ -26,6 +26,8 @@ public static partial class LocalLyricFiles
     public static bool IsCandidate(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return false;
+        if (path.EndsWith(".roman.lrc", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith(".translation.lrc", StringComparison.OrdinalIgnoreCase)) return false;
         string ext = Path.GetExtension(path);
         if (ext.Equals(".lrc", StringComparison.OrdinalIgnoreCase)
             || ext.Equals(".krc", StringComparison.OrdinalIgnoreCase)

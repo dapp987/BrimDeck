@@ -55,6 +55,10 @@ internal static class LimusicTests
             check("limusic retains word timing only for aligned text and clears explicit blank cues",
                 lyrics?.Lines[0].Words is [{ Time: 1, Count: 2, Duration: .4 }, { Time: 1.5, Count: 1, Duration: .5 }]
                 && lyrics.At(2.5).Current == "♪" && lyrics.At(4).Current == "C" && lyrics.Lines[^1].Words is null);
+            Write("""
+                INSERT INTO listen_songs VALUES('two','{"video_id":"two","title":"Demo","artists":"A & B","duration":"1:12"}');
+                """);
+            check("limusic refuses ambiguous recordings even if only one is cached", await Find() is null);
         }
         finally
         {
