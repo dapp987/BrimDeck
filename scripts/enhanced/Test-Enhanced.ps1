@@ -26,6 +26,8 @@ $requiredCore = @(
     'Enhanced reports upstream releases without installing stock updates'
 )
 $requiredBrowser = @(
+    'Enhanced caption host reports a native build without opening a pipe'
+    'NativeAOT caption host preserves framing and reconnects'
     'ASR keeps valid speech across untimed markers and malformed intervals'
     'Background YouTube follows CC without layout and resyncs on visibility changes'
     'Background YouTube uses only a showing timed track when the renderer disappears'
@@ -90,6 +92,7 @@ try {
     }
 
     dotnet build scripts/browser-captions/host -c Test -p:DefineConstants=CAPTION_TEST -v:q
+    & "$PSScriptRoot/Publish-CaptionHost.ps1" -TestPipe -Destination 'scripts/browser-captions/host/bin/NativeTest'
     node --test --test-reporter=tap scripts/browser-captions/captions.test.cjs scripts/browser-captions/host.test.cjs scripts/browser-captions/timeline.test.cjs > "$logs/browser.log"
     $passed = Get-Content "$logs/browser.log" | Where-Object { $_ -cmatch '^ok \d+ - ' } |
         ForEach-Object { $_ -replace '^ok \d+ - ', '' }

@@ -10,7 +10,7 @@ The page script observes the player’s existing same-origin timed text response
 
 ## Portable package
 
-Use the included `MULAI-DI-SINI.txt` and `Captions/Register.ps1` for a new portable install. This script uses the packaged host. When upgrading, preserve the exact folder already loaded in the browser, including when it lives outside the app directory. Back up its files and copy the new extension files into that same folder. Reload the existing extension and its tabs. Loading a new path can change its ID. See [Enhanced maintenance](enhanced.md) for rollback.
+Use the included `MULAI-DI-SINI.txt` and `Captions/Register.ps1` for a new portable install. This script uses the packaged Native AOT host. Register it again with the same ID after an upgrade changes the host. The browser and registration must use the same extension ID. When upgrading, preserve the exact folder already loaded in the browser, including when it lives outside the app directory. Back up its files and copy the new extension files into that same folder. Reload the existing extension and its tabs. Loading a new path can change its ID. See [Enhanced maintenance](enhanced.md) for rollback.
 
 ## Set up from source
 
@@ -39,11 +39,12 @@ A visible CC track can have an empty gap. Disabling CC or ending playback releas
 
 ## Verify
 
-In PowerShell on Windows with Node.js and the .NET 10 SDK, run from the repository root.
+In PowerShell on Windows with Node.js, a serviced .NET 10 SDK and Visual Studio Desktop development with C++ including the Windows SDK, run from the repository root.
 
 ```powershell
 Set-Location scripts/browser-captions
 dotnet build host -c Test -p:DefineConstants=CAPTION_TEST
+../enhanced/Publish-CaptionHost.ps1 -TestPipe -Destination (Join-Path $PWD 'host/bin/NativeTest')
 node --test captions.test.cjs host.test.cjs timeline.test.cjs
 ```
 

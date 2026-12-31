@@ -4,7 +4,7 @@ Enhanced can show available upstream releases. Its built-in updater cannot insta
 
 ## Stage an owner update
 
-Use Windows x64, PowerShell 7.4 or later, Git, .NET 10 SDK and Node 24. Start in the repository root with a clean `fork/integration` checkout. Commit pending work on its own branch first. Check `git remote -v`. If `upstream` is missing, add it once.
+Use Windows x64, PowerShell 7.4 or later, Git, a serviced .NET 10 SDK, Node 24 and the Visual Studio Desktop development with C++ workload with the Windows SDK. The portable caption host uses Native AOT. The test host uses a separate configuration and pipe. Packaging verifies the production host identity before copying it into the ZIP. Start in the repository root with a clean `fork/integration` checkout. Commit pending work on its own branch first. Check `git remote -v`. If `upstream` is missing, add it once.
 
 ```powershell
 git remote add upstream https://github.com/MoFeng2223/BrimDeck.git

@@ -3,6 +3,21 @@ using System.IO.Pipes;
 using System.Security.Principal;
 using System.Text.Json;
 
+// The portable builder runs this on the exact executable it ships. Never
+// write unframed text when Chromium supplies its extension origin.
+if (args is ["--check-native"])
+{
+    if (System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+        Environment.ExitCode = 1;
+    else
+#if CAPTION_TEST
+        Console.WriteLine("BrimDeck.Captions NativeAOT Test");
+#else
+        Console.WriteLine("BrimDeck.Captions NativeAOT");
+#endif
+    return;
+}
+
 // Chromium frames stdin with a little-endian length. BrimDeck reads one JSON object per line.
 // Drop frames while the island is unavailable, never queue stale caption text.
 #if CAPTION_TEST

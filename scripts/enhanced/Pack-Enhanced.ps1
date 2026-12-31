@@ -77,10 +77,8 @@ try {
     foreach ($project in 'BrimDeck.Notify','BrimDeck.Cli','BrimDeck') {
         dotnet publish "src/$project" -c Release -r win-x64 --self-contained true -o $root -v:q
     }
-    foreach ($project in 'src/BrimDeck.Startup','scripts/browser-captions/host') {
-        $name = Split-Path $project -Leaf
-        dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true -o "$output/$name" -v:q
-    }
+    dotnet publish src/BrimDeck.Startup -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true -o "$output/BrimDeck.Startup" -v:q
+    & "$PSScriptRoot/Publish-CaptionHost.ps1" -Destination "$output/host"
     Copy-Item "$output/BrimDeck.Startup/BrimDeck.Startup.exe" $root
     $captions = (New-Item -ItemType Directory -Path "$root/Captions").FullName
     Copy-Item "$output/host/BrimDeck.Captions.exe" $captions
