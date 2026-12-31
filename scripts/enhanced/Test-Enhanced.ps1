@@ -117,6 +117,12 @@ try {
     dotnet run --project tests/BrimDeck.MediaTests -c Release --no-build > "$logs/media.log"
     dotnet run --project tests/BrimDeck.WindowsTests -c Release --no-build -- --hosted > "$logs/windows.log"
     Assert-TestEvidence "$logs/windows.log" @('Raster cache reuses evicted nodes within count and byte limits') 'PASS: '
+    Assert-TestEvidence "$logs/windows.log" @(
+        'Equalizer samples identical straight rows once'
+        'Equalizer preserves eight-sample pixels across scaling, clipping and overlaps'
+    ) 'PASS: '
+    dotnet run --project tests/BrimDeck.IslandChecks -c Release --no-build -- monitor-cpu > "$logs/monitor.log"
+    Assert-TestEvidence "$logs/monitor.log" @('Compact CPU dial reads each core once per snapshot and refreshes on change') 'PASS: '
     foreach ($suite in 'media','windows') {
         $summary = Get-Content "$logs/$suite.log" -Tail 1
         if ($summary -notmatch '^[1-9]\d+ .*checks passed\.') { throw "Missing $suite results in $logs" }
