@@ -121,7 +121,7 @@ try {
         'Equalizer samples identical straight rows once'
         'Equalizer preserves eight-sample pixels across scaling, clipping and overlaps'
     ) 'PASS: '
-    dotnet run --project tests/BrimDeck.IslandChecks -c Release --no-build -- monitor-cpu > "$logs/monitor.log"
+    dotnet run --project tests/BrimDeck.IslandChecks -c Release -p:Platform=x64 --no-build -- monitor-cpu > "$logs/monitor.log"
     Assert-TestEvidence "$logs/monitor.log" @('Compact CPU dial reads each core once per snapshot and refreshes on change') 'PASS: '
     foreach ($suite in 'media','windows') {
         $summary = Get-Content "$logs/$suite.log" -Tail 1
