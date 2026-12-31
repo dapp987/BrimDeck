@@ -455,7 +455,7 @@ test("YouTube Music only forwards the current synchronized lyric row and clears 
     const p = page(true, false, "music.youtube.com");
     let list, active;
     const pane = p.player.pane = {
-        getAttribute: () => "MUSIC_PAGE_TYPE_TRACK_LYRICS",
+        getAttribute: key => key === "page-type" ? "MUSIC_PAGE_TYPE_TRACK_LYRICS" : null,
         querySelector: key => key === ".synced-lyrics-vlist" ? list : { textContent:"Plain whole track" }
     };
     p.events.loadedmetadata();
@@ -471,6 +471,18 @@ test("YouTube Music only forwards the current synchronized lyric row and clears 
     assert.equal(first?.text, "A");
     assert.equal(first.romanization, "Reading");
     assert.equal(first.translation, "Translation");
+    pane.hidden = true;
+    p.change(pane);
+    assert.equal(p.sent.at(-1).active, false);
+    pane.hidden = false;
+    p.change(pane);
+    assert.equal(p.sent.at(-1).text, "A");
+    p.segments.push({textContent:"CC", getClientRects:()=>[1]});
+    p.toggle(true);
+    assert.equal(p.sent.at(-1).text, "CC");
+    assert.equal(p.sent.at(-1).translation, undefined);
+    p.toggle(false);
+    assert.equal(p.sent.at(-1).text, "A");
     p.context.document.hidden = true;
     p.video.currentTime = 3;
     const row = active;
