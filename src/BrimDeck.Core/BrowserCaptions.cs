@@ -7,8 +7,8 @@ namespace BrimDeck.Core;
 public sealed class BrowserCaptions
 {
     private sealed record Sample(string Browser, string Session, string Media, long Sequence, long At, string Title,
-        string Artist, double Duration, double Position, bool Paused, bool Active, string Text, bool Music = false, bool Seeking = false);
-    public readonly record struct Cue(string Text, string Media, bool Music, bool Seeking, string Session, long? WaitingSince = null);
+        string Artist, double Duration, double Position, bool Paused, bool Active, string Text, bool Music = false, bool Seeking = false, string? Romanization = null, string? Translation = null);
+    public readonly record struct Cue(string Text, string Media, bool Music, bool Seeking, string Session, long? WaitingSince = null, string? Romanization = null, string? Translation = null);
     private const int LifetimeMs = 1600;
     private const int IndicatorLimitMs = 3250;
     private readonly Dictionary<(string, string), Sample> _latest = [];
@@ -119,7 +119,7 @@ public sealed class BrowserCaptions
             if (_latest.Count >= 32 && !_latest.ContainsKey(key))
                 _latest.Remove(_latest.MinBy(pair => pair.Value.At).Key);
             // Keep the sequence number of a closed session to reject late arrivals.
-            _latest[key] = sample.Active ? sample : sample with { Text = "", Title = "", Artist = "" };
+            _latest[key] = sample.Active ? sample : sample with { Text = "", Title = "", Artist = "", Romanization = null, Translation = null };
         }
         if (sample.Active) Wake?.Invoke();
     }
@@ -156,12 +156,12 @@ public sealed class BrowserCaptions
                     {
                         long start = prior.WaitingSince ?? time;
                         if (time - start <= LifetimeMs)
-                            gap = prior with { Text = "", Seeking = true, WaitingSince = start };
+                            gap = prior with { Text = "", Seeking = true, WaitingSince = start, Romanization = null, Translation = null };
                     }
                     continue;
                 }
                 if (match is not null) return null; // Indistinguishable tabs.
-                match = new Cue(sample.Text.Trim(), sample.Media, sample.Music, sample.Seeking, sample.Session);
+                match = new Cue(sample.Text.Trim(), sample.Media, sample.Music, sample.Seeking, sample.Session, null, sample.Romanization, sample.Translation);
             }
         }
         return match ?? gap;

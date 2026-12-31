@@ -743,7 +743,12 @@ public partial class MainWindow : Window
     private CollapsedShape CollapsedNow()
     {
         _shapeAsks = ShapeAsks;
-        return ShapeFor(EffectiveStyle);
+        var shape = ShapeFor(EffectiveStyle);
+        _appliedSecondaryRows = SecondaryRows;
+        if (_appliedSecondaryRows == 0) return shape;
+        double height = Math.Min(MonitorBoundsDip.Height, shape.Surface.Height + _secondary.Depth(shape.Scale));
+        double top = Math.Min(shape.Surface.Y, MonitorBoundsDip.Bottom - height);
+        return shape with { Surface = shape.Surface with { Height = height, Y = top } };
     }
     // The width the collapsed column asks for (CompactColumn.Width); NaN until it is first built.
     private double _compactColumn = double.NaN;
@@ -784,7 +789,7 @@ public partial class MainWindow : Window
             return;
         }
         _fitOnSettle = false;
-        if (_shapeAsks.Equals(ShapeAsks)) return;
+        if (_shapeAsks.Equals(ShapeAsks) && _appliedSecondaryRows == SecondaryRows) return;
         var before = Collapsed;
         // Display changes already refresh monitor geometry through ApplySettings. A content change
         // needs only the width calculation on the current monitor.

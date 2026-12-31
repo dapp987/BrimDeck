@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -329,16 +329,22 @@ public sealed partial class SettingsWindow
             help: Loc.T("需要为刘海或胶囊开启“自适应宽度”。", "Needs \"Fit width to content\" for the notch or capsule."));
         var titleWidth = Toggle(Loc.T("歌名区域随歌名长度变化", "Title area follows the title length"), S.MusicTitleAutoWidth, v => Change(s => s.MusicTitleAutoWidth = v),
             help: Loc.T("需要为刘海或胶囊开启“自适应宽度”。", "Needs \"Fit width to content\" for the notch or capsule."));
+        var roman = Toggle(Loc.T("罗马音", "Romanization"), S.MusicRomanization, v => Change(s => s.MusicRomanization = v));
+        var translated = Toggle(Loc.T("翻译", "Translation"), S.MusicSecondaryTranslation, v => Change(s => s.MusicSecondaryTranslation = v));
+        var secondary = Toggle(Loc.T("附加歌词", "Secondary lyrics"), S.MusicSecondaryLyrics,
+            v => { Change(s => s.MusicSecondaryLyrics = v); ShowTextOptions(); },
+            help: Loc.T("在原文下方显示可用的罗马音和翻译。", "Show available romanization and translation below the original line."));
         void ShowTextOptions()
         {
             instrumental.Visibility = S.MusicText == CompactMusicText.Lyrics ? Visibility.Visible : Visibility.Collapsed;
             lyricWidth.Visibility = S.MusicText == CompactMusicText.Lyrics ? Visibility.Visible : Visibility.Collapsed;
+            roman.Visibility = translated.Visibility = S.MusicSecondaryLyrics ? Visibility.Visible : Visibility.Collapsed;
             titleWidth.Visibility = S.MusicText == CompactMusicText.Title ? Visibility.Visible : Visibility.Collapsed;
         }
         var place = TrackNoticePlace();
         GroupShown(MusicChoice(Loc.T("中间文字", "Middle text"), S.MusicText, new[] { (CompactMusicText.None, Loc.T("无", "None")), (CompactMusicText.Title, Loc.T("歌名", "Title")), (CompactMusicText.Lyrics, Loc.T("歌词", "Lyrics")) },
             v => { Change(s => s.MusicText = v); ShowTextOptions(); }),
-            instrumental, lyricWidth, titleWidth,
+            instrumental, lyricWidth, titleWidth, secondary, roman, translated,
             MusicChoice(Loc.T("暂停时隐藏", "Hide while paused"), S.MusicPausedHide, new[] { (PausedMusicHide.None, Loc.T("不隐藏", "Nothing")), (PausedMusicHide.Text, Loc.T("文字", "Text")),
                 (PausedMusicHide.Cover, Loc.T("封面", "Cover")), (PausedMusicHide.Both, Loc.T("全部", "Both")) }, v => Change(s => s.MusicPausedHide = v),
                 help: Loc.T("音乐暂停时，收起状态下隐藏所选内容，恢复播放后重新显示。“文字”指按“中间文字”显示的歌名或歌词；“全部”指文字和封面，不包括律动条。",

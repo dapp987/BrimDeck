@@ -345,7 +345,7 @@ public partial class MainWindow
     // Wait for an active snapshot so retries never reuse a stopped one.
     private static bool StoppedAeri(MediaTrack? track) => track is { State: MediaState.Stopped } && AeriLyrics.IsAeri(track);
     private string LyricsKey(MediaTrack? track) => NeedsLyrics && track is not null && !StoppedAeri(track)
-        ? string.Join("\n", track.Id, track.SongKey, track.SongId, track.EmbeddedLyrics) : "";
+        ? string.Join("\n", track.Id, track.SongKey, track.SongId, track.EmbeddedLyrics, Settings.MusicSecondaryLyrics.ToString()) : "";
     private async void UpdateLyrics()
     {
         string key = LyricsKey(_mediaTrack);
@@ -737,7 +737,7 @@ public partial class MainWindow
         // equalizer under them, as the column layout draws them without a lyrics column (bare).
         bool bare = !Settings.MusicPageCover && !Settings.LyricsEnabled;
         bool splitLyrics = Settings.MusicLyricsLayout == MusicLyricsLayout.Columns && !bare;
-        bool bilingual = hasLyrics && Settings.MusicLyricsTranslation && _lyrics.HasTranslations;
+        bool bilingual = hasLyrics && (Settings.MusicSecondaryLyrics || Settings.MusicLyricsTranslation && _lyrics.HasTranslations);
         if (bilingual && !splitLyrics)
         {
             layout = layout.WithTranslationRoom();
@@ -746,7 +746,7 @@ public partial class MainWindow
         }
         bool lyricColumn = splitLyrics && (lyricsArea || message.Length > 0);
         bool albumPending = (splitLyrics || bare) && track is not null && AlbumPending(track);
-        string key = $"{track?.Id}|{albumPending}|{track?.SongCacheKey}|{logMode}|{appleEntry}|{cloudyEntry}|{bodianEntry}|{kugouEntry}|{_media?.RestartingNetease}|{_media?.RestartingKugou}|{track?.State}|{track?.CanToggle}|{track?.CanPrevious}|{track?.CanNext}|{track?.CanSeek}|{track?.CanRepeat}|{track?.CanShuffle}|{track?.Shuffle}|{track?.Repeat}|{track?.CanLike}|{track?.Liked}|{track?.HasTimeline}|{timeline}|{playerLyrics}|{hasPlayerLyric}|{_lyricsState}|{w}|{h}|{LyricsForm(_lyrics).GetHashCode()}|{(track is null ? false : LyricsAwaitTimeline(track))}|{_mediaCover?.GetHashCode()}|{_media?.Error}|{_media?.KugouError}|{Settings.LyricsEnabled}|{Settings.MusicPageCover}|{Settings.MusicLyricsLayout}|{Settings.MusicLyricsAlign}|{Settings.MusicLyricsTranslation}|{Settings.MusicCaptionOrder}|{Settings.EqualizerColor}|{Settings.EqualizerCustomColor}|{Settings.MusicLyricColor}|{Settings.MusicLyricCustomColor}|{Settings.MusicEqualizerBars}|{Settings.UiFont}|{Loc.Language}|{animate}";
+        string key = $"{track?.Id}|{albumPending}|{track?.SongCacheKey}|{logMode}|{appleEntry}|{cloudyEntry}|{bodianEntry}|{kugouEntry}|{_media?.RestartingNetease}|{_media?.RestartingKugou}|{track?.State}|{track?.CanToggle}|{track?.CanPrevious}|{track?.CanNext}|{track?.CanSeek}|{track?.CanRepeat}|{track?.CanShuffle}|{track?.Shuffle}|{track?.Repeat}|{track?.CanLike}|{track?.Liked}|{track?.HasTimeline}|{timeline}|{playerLyrics}|{hasPlayerLyric}|{_lyricsState}|{w}|{h}|{LyricsForm(_lyrics).GetHashCode()}|{(track is null ? false : LyricsAwaitTimeline(track))}|{_mediaCover?.GetHashCode()}|{_media?.Error}|{_media?.KugouError}|{Settings.LyricsEnabled}|{Settings.MusicPageCover}|{Settings.MusicLyricsLayout}|{Settings.MusicLyricsAlign}|{Settings.MusicLyricsTranslation}|{Settings.MusicSecondaryLyrics}|{Settings.MusicRomanization}|{Settings.MusicSecondaryTranslation}|{Settings.MusicCaptionOrder}|{Settings.EqualizerColor}|{Settings.EqualizerCustomColor}|{Settings.MusicLyricColor}|{Settings.MusicLyricCustomColor}|{Settings.MusicEqualizerBars}|{Settings.UiFont}|{Loc.Language}|{animate}";
         // The page is otherwise the same, but the player's volume moves while the page is folded, where its notices only keep
         // the state: the speaker and its lever are brought up to it here, as this is where the page comes back into view.
         if (_musicRenderKey == key)
@@ -1023,7 +1023,7 @@ public partial class MainWindow
         }
         // The player's own volume ends the transport row: a speaker with up to two waves (MusicVisuals.VolumeStep). The wheel
         // over it turns the player's sessions down or up, and resting on it opens a lever.
-        bool translationAvailable = !showSmtcHint && hasLyrics && _lyrics.HasTranslations;
+        bool translationAvailable = !Settings.MusicSecondaryLyrics && !showSmtcHint && hasLyrics && _lyrics.HasTranslations;
         bool rightSlot = !showSmtcHint && (track.CanLike || (track.SeparateModes && track.CanRepeat));
         var (volumeX, volumeSize, translationX, modeX, sideIconSize) = layout.SideButtons(rightSlot, translationAvailable);
         if (_musicVolume is null)
@@ -2013,9 +2013,10 @@ public partial class MainWindow
 #if MEM_BENCH
             if ((MemBench.Hold & 16) == 0)
 #endif
-            UpdateTimedLyrics(window.Current, window.Before, window.After, Settings.MusicLyricsTranslation ? window.Translation : "", words, preview is null ? Animated(sweep) : sweep with { Rate = 0 });
+            UpdateTimedLyrics(window.Current, window.Before, window.After, Settings.MusicSecondaryLyrics ? window.Secondary(Settings).Text : Settings.MusicLyricsTranslation ? window.Translation : "", words, preview is null ? Animated(sweep) : sweep with { Rate = 0 });
         }
         else currentLine = CurrentLyrics(track).Current;
+        bool secondaryChanged = !_expanded && RefreshSecondary(track, currentLine);
         // While a track change's title shows in the lyric's place (_trackInPart), the line waits; the row is built again when it ends.
 #if MEM_BENCH
         if ((MemBench.Hold & 32) != 0 && _expanded) return;
@@ -2025,7 +2026,7 @@ public partial class MainWindow
             if (CompactLyrics) _compactLyricDirty = true;
         }
         else if (CompactLyrics && !_trackInPart && !PausedHides(PausedMusicHide.Text)
-            && CompactCue(track, currentLine) is var cue && _compactLyric != cue)
+            && CompactCue(track, currentLine) is var cue && (_compactLyric != cue || secondaryChanged))
         {
             _compactLyric = cue;
             // A new line scrolls again, also a line that comes back later in the song.
@@ -2034,7 +2035,8 @@ public partial class MainWindow
             // A lyric that follows its line computes its exact wanted width first: if the width slot didn't change we
             // update _compactMarquee.Text in place; if it changed we resize directly via FitCompactToContent so the row
             // is rebuilt once at the new width instead of twice (once at the old width, then again at the new width).
-            if (_expanded || _compactSnapshotFading || Environment.TickCount64 < _collapseEnds)
+            if (secondaryChanged) { RenderCompact(); QueueCompactFit(); }
+            else if (_expanded || _compactSnapshotFading || Environment.TickCount64 < _collapseEnds)
                 RequestCompact();
             else if (_compactMarquee is not null && !CompactColumnMode)
             {
@@ -2202,6 +2204,8 @@ public partial class MainWindow
     private double LyricRoomWidth(string text, double size)
     {
         double own = CompactTextWidth(text, size);
+        if (SecondaryRows > 0)
+            own = Math.Max(own, Math.Max(CompactTextWidth(_secondary.First, size * .8), CompactTextWidth(_secondary.Second, size * .8)));
         return CompactTextMode == CompactMusicText.Lyrics ? _compactGap.Room(own, size) : own;
     }
     // The most content the middle text may widen the surface to: the widest the style may be on this monitor (the screen, or the
@@ -2231,7 +2235,9 @@ public partial class MainWindow
         var mode = CompactTextMode;
         if (mode == CompactMusicText.None) return "";
         if (mode == CompactMusicText.Title) return TrackCaption(track);
-        _compactLyric = CompactCue(track, CurrentLyrics(track).Current);
+        var current = CurrentLyrics(track).Current;
+        RefreshSecondary(track, current);
+        _compactLyric = CompactCue(track, current);
         return _compactLyric.Length > 0 ? _compactLyric : TrackCaption(track);
     }
 
@@ -2287,7 +2293,7 @@ public partial class MainWindow
     private LyricWindow CurrentLyricWindow(MediaTrack track, TimeSpan position, int before, int after)
     {
         if (!NeedsLyrics || track.State == MediaState.Stopped) return LyricWindow.Empty;
-        if (_browserCaption is not null) return LyricWindow.Only(_browserCaption);
+        if (_browserCue is { } browser) return new([], browser.Text, [], browser.Translation ?? "") { Romanization = browser.Romanization ?? "" };
         if (track.IsQqMusic && _lyrics.Lines.Count == 0 && !_lyrics.Instrumental) return LyricWindow.Only(track.CurrentLyric ?? "");
         if (UsesKugouClock) return _lyrics.Around(_kugouClock.Position(DateTimeOffset.UtcNow) + _lyricLead, before, after, _lyricHold);
         if (LyricsAwaitTimeline(track)) return _lyrics.Around(0, before, after);
@@ -2360,6 +2366,7 @@ public partial class MainWindow
         bool media = Settings.ShowsMusic(EffectiveStyle) && _mediaTrack is { State: not MediaState.Stopped };
         bool showCover = Settings.MusicCompactCover && !PausedHides(PausedMusicHide.Cover), hideText = PausedHides(PausedMusicHide.Text);
         bool equalizer = CompactEqualizerShown;
+        if (!media || hideText || CompactTextMode != CompactMusicText.Lyrics) SetSecondary(default);
         string text = media && !hideText ? CompactMusicLine(_mediaTrack!) : "";
         bool steadyText = media && !hideText && CompactTextMode != CompactMusicText.None;
         var apps = Settings.ShowsSummary(EffectiveStyle) ? Settings.EnabledApps : [];
@@ -2476,7 +2483,7 @@ public partial class MainWindow
         _attentionSize = (noticesWhole, noticesLeast, noticesWidth);
         var grid = retained ?? new Grid();
         grid.Width = SnapDown(contentWidth, dpi);
-        grid.Height = row;
+        grid.Height = row + (SecondaryRows > 0 ? _secondary.Depth(scale) : 0);
         var next = new Dictionary<object, CompactSlot>();
         // Each part shows whole or not at all. The title wants the share the layout gives it, which follows the row's width and
         // never the text: the row is not built again for a new lyric line, so a width taken from one line would stay with the
@@ -2558,7 +2565,7 @@ public partial class MainWindow
                 CompactPart.Monitor => Math.Min(Snap(layout.TextEdge, dpi), place.Gap),
                 _ => 0
             };
-            if (retained is not null && part is not (CompactPart.Notices or CompactPart.Agenda)
+            if (retained is not null && SecondaryRows == 0 && _appliedSecondaryRows == 0 && part is not (CompactPart.Notices or CompactPart.Agenda)
                 && _compactSlots.TryGetValue(part, out var old) && old.Room == room && old.Edge == edge
                 && old.Element.RenderTransform.Value.IsIdentity && flow == 0)
             {
@@ -2632,7 +2639,9 @@ public partial class MainWindow
                     element = _quotaCarousel = new QuotaCarousel(QuotaRings(apps), layout.RingSize, layout.RingThickness, layout.RingScale, layout.RingGap, rings.Count, Math.Min(layout.RingEdge, place.Gap), _quotaElapsed, animate,
                         flow > 0 ? rings.Window : null, ringCut, rowHeight: row); break;
                 case CompactPart.Music:
-                    element = _compactMarquee = CompactTitle(text, room, layout); break;
+                    _compactMarquee = CompactTitle(text, room, layout);
+                    element = SecondaryRows > 0 ? StackLyrics(_compactMarquee, room, layout, scale) : _compactMarquee;
+                    break;
                 default:
                     // The readings that fit stand still; more scroll through the window. Either way they need sampling.
                     strip!.Margin = new Thickness(0); _compactStrip = strip;
@@ -2651,7 +2660,7 @@ public partial class MainWindow
             // marks and their text against that one line, whatever their own heights.
             bool sized = double.IsFinite(element.Height);
             next.Add(part, new(element, room, element.Margin.Left, edge));
-            element.Margin = new Thickness(element.Margin.Left + left, sized ? CompactLine.Top(row, element.Height, dpi) : 0, element.Margin.Right, 0);
+            element.Margin = new Thickness(element.Margin.Left + left, sized ? CompactLine.Top(grid.Height, element.Height, dpi) : 0, element.Margin.Right, 0);
             element.HorizontalAlignment = HorizontalAlignment.Left; element.VerticalAlignment = sized ? VerticalAlignment.Top : VerticalAlignment.Center;
         }
         if (previousQuotaCarousel != _quotaCarousel) previousQuotaCarousel?.SetRunning(false, false);

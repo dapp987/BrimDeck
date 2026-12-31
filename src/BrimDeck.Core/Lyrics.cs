@@ -18,11 +18,12 @@ public sealed record LyricWord(double Time, int Count, double Duration = 0);
 public readonly record struct LyricSweep(double Sung, double Rate, double Rest);
 // Lines without per-word times carry no Words (null): they are shown whole, with no Karaoke highlighting.
 // Translation is the line in the listener's language (a Chinese translation of a foreign song), empty when there is none.
-public sealed record LyricLine(double Seconds, string Text, IReadOnlyList<LyricWord>? Words = null, string Translation = "");
+public sealed record LyricLine(double Seconds, string Text, IReadOnlyList<LyricWord>? Words = null, string Translation = "") { public string Romanization { get; init; } = ""; }
 // The lines shown around the one being sung: Before ends with the line just sung, After starts with the next one.
 // Translation is the current line's translation, empty when it has none.
 public sealed record LyricWindow(IReadOnlyList<string> Before, string Current, IReadOnlyList<string> After, string Translation = "")
 {
+    public string Romanization { get; init; } = "";
     public static LyricWindow Empty { get; } = new([], "", []);
     public static LyricWindow Only(string current) => new([], current, []);
 }
@@ -131,7 +132,7 @@ public sealed partial record Lyrics(IReadOnlyList<LyricLine> Lines, bool Synced,
         string text = string.IsNullOrWhiteSpace(Lines[index].Text) ? "♪" : Lines[index].Text;
         string translation = string.IsNullOrWhiteSpace(Lines[index].Text) ? "" : Lines[index].Translation;
         int first = Math.Max(0, index - before);
-        return new(Texts(first, index - first), text, Texts(index + 1, after), translation);
+        return new(Texts(first, index - first), text, Texts(index + 1, after), translation) { Romanization = Lines[index].Romanization };
     }
     // The line the position falls in (-1 before the first). hold keeps the line on show through a small
     // step back of the position (LyricHold), as the line the position fell in when it stepped back.
@@ -545,7 +546,7 @@ public sealed partial class LyricsService : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
-    public async Task<Lyrics> FindAsync(MediaTrack track, bool enabled, CancellationToken token)
+    public async Task<Lyrics> FindAsync(MediaTrack track, bool enabled, CancellationToken token, bool secondary = false)
     {
         if (!enabled) return Lyrics.Empty;
         // Timed lyrics from the user's own folders come before everything else. Untimed ones wait for timed lyrics from

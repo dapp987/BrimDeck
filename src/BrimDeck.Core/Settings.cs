@@ -789,6 +789,9 @@ public sealed class DeckSettings
     public bool MusicPageCover { get; set; } = true;
     public bool MusicIndicatorProgress { get; set; } = true;
     public bool LyricsEnabled { get; set; } = true;
+    public bool MusicSecondaryLyrics { get; set; }
+    public bool MusicRomanization { get; set; } = true;
+    public bool MusicSecondaryTranslation { get; set; } = true;
     public bool MusicLyricsTranslation { get; set; }
     public bool MusicSimulatedKaraoke { get; set; }
     // Where the lyrics sit on the page, chosen apart from the cover: under the artist in the titles' column, or in a column of

@@ -8,6 +8,7 @@ var root = Path.Combine(Path.GetTempPath(), "BrimDeck-Tests-" + Guid.NewGuid().T
 Directory.CreateDirectory(root);
 try
 {
+    SecondaryLyricsTests.Run(Check);
     await ForkLyricsTests.Run(root, Check);
     ClipboardSyncTests.Run(Check);
     LocalCopiesTests.Run(Check);
