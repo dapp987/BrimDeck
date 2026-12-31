@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace BrimDeck.Core;
 
-public static class AeriLyrics
+public static partial class AeriLyrics
 {
     public const string Source = "Aeri";
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
@@ -37,7 +37,7 @@ public static class AeriLyrics
     private static bool Matches(string app) =>
         Path.GetFileName(app).ToLowerInvariant() is "ytm-rs" or "ytm-rs.exe" or "aeri" or "aeri.exe";
 
-    internal static async Task<Lyrics?> FindAsync(MediaTrack track, CancellationToken token, string? dataDirectory)
+    internal static async Task<Lyrics?> FindAsync(MediaTrack track, CancellationToken token, string? dataDirectory, bool secondary = false)
     {
         if (!OperatingSystem.IsWindows() || !IsAeri(track) || track.State == MediaState.Stopped ||
             string.IsNullOrWhiteSpace(track.Title) || string.IsNullOrWhiteSpace(track.Artist) || track.Duration <= TimeSpan.Zero)
@@ -48,21 +48,21 @@ public static class AeriLyrics
         {
             string? id = AeriHistory.Match(Path.Combine(root, "history.db"), track, token);
             token.ThrowIfCancellationRequested();
-            return id == null ? null : ReadCache(root, id);
+            return id == null ? null : ReadCache(root, id, secondary);
         }, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         return result;
     }
 
-    internal static Lyrics? ReadCache(string root, string id)
+    internal static Lyrics? ReadCache(string root, string id, bool secondary = false)
     {
         if (id.Length is 0 or > 32 || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-' && c != '_')) return null;
-        return Load(Path.Combine(root, "lyrics_custom", id + ".json.gz"), id, true)
-            ?? Load(Path.Combine(root, "lyrics_cache", id + "-0.json.gz"), id, false)
-            ?? Load(Path.Combine(root, "lyrics_cache", id + "-1.json.gz"), id, false);
+        return Load(root, Path.Combine(root, "lyrics_custom", id + ".json.gz"), id, true, secondary)
+            ?? Load(root, Path.Combine(root, "lyrics_cache", id + "-0.json.gz"), id, false, secondary)
+            ?? Load(root, Path.Combine(root, "lyrics_cache", id + "-1.json.gz"), id, false, secondary);
     }
 
-    private static Lyrics? Load(string file, string id, bool custom)
+    private static Lyrics? Load(string root, string file, string id, bool custom, bool secondary)
     {
         try
         {
@@ -82,9 +82,11 @@ public static class AeriLyrics
             var entry = JsonSerializer.Deserialize<Entry>(data, Json);
             if (entry?.VideoId != id || entry.Version is not (1 or 2) || custom && entry.Version != 1
                 || entry.Set?.Sources is not { } sources) return null;
-            foreach (var song in sources)
+            for (int source = 0; source < sources.Length; source++)
             {
+                var song = sources[source];
                 if (song?.Sync is not ("Line" or "Word") || song.Lines is null) continue;
+                var extras = secondary ? Secondary(root, id, data, source, song.Lines) : null;
                 var lines = new List<LyricLine>();
                 long end = 0;
                 foreach (var line in song.Lines.OfType<Line>().OrderBy(l => l.Start))
@@ -92,7 +94,9 @@ public static class AeriLyrics
                     if (line.Start < 0 || line.Dur < 0 || line.Instrumental || string.IsNullOrWhiteSpace(line.Text)) continue;
                     if (end > 0 && end < line.Start) lines.Add(new(end / 1000d, ""));
                     string text = line.Text.Trim();
-                    lines.Add(new(line.Start / 1000d, text, song.Sync == "Word" ? Words(line, text) : null));
+                    var extra = extras?.GetValueOrDefault(line);
+                    lines.Add(new(line.Start / 1000d, text, song.Sync == "Word" ? Words(line, text) : null,
+                        extra?.Translation ?? "") { Romanization = extra?.Romanization ?? "" });
                     end = line.Dur == 0 ? 0 : (long)line.Start + line.Dur;
                 }
                 if (end > 0) lines.Add(new(end / 1000d, ""));
