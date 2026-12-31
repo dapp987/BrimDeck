@@ -85,6 +85,25 @@ internal static class BrowserCaptionTests
         check("New session requires fresh browser data", captions.Current(seek, now, now.ToUnixTimeMilliseconds() + 1) == null);
         Send(1, 1, "duplicate", true, session: "other");
         check("Ambiguous tabs fall back", captions.Current(seek, now) == null);
+        // A background tab can be silent past the indicator deadline while a different tab keeps ticking.
+        now = now.AddSeconds(4);
+        check("Expired tabs no longer compete for the session", captions.Match(seek, now) is null);
+        Send(12, 1, "retired", true, "one");
+        check("Retired caption generations stay retired after background expiry", captions.Match(seek, now) is null);
+        Send(13, 1, "resumed", true, "two");
+        check("The current background generation can resume after expiry", captions.Match(seek, now) is { Text: "resumed" });
+
+        var playback = song with { PositionAt = now };
+        Send(14, 1, "A", media: "two");
+        var before = captions.Match(playback, now);
+        now = now.AddMilliseconds(1800);
+        var delayed = captions.Match(playback, now, previous: before);
+        Send(15, 4.6, "B", media: "two");
+        Send(2, 4.6, "paused", true, session: "other");
+        check("Background CC recovers at double speed without borrowing a paused tab",
+            before is { Text: "A" } && delayed is { Text: "" } &&
+            captions.Match(playback, now, previous: delayed) is { Text: "B", Session: "tab" } &&
+            captions.Match(playback with { Source = "Aeri", AppId = "ytm-rs.exe" }, now) is null);
         var brave = new BrowserCaptions();
         brave.Receive(JsonSerializer.SerializeToUtf8Bytes(new { browser = "brave", session = "tab", media = "one", sequence = 1,
             at = now.ToUnixTimeMilliseconds(), title = "Demo", artist = "Test", duration = 20, position = 1, paused = true,

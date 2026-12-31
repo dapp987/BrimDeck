@@ -2817,7 +2817,9 @@ public partial class MainWindow
     private void UpdateMusicTimer()
     {
         SyncAudioEventSubscription();
-        bool musicVisible = MusicPresentationVisible, systemVisible = SystemLevelsVisible;
+        bool musicNeedsTicks = MusicPresentationVisible && (_expanded ||
+            CompactMusicLayout.NeedsMusicTick(Settings.MusicText, _compactEqualizer is not null, _kugouClock.Active));
+        bool systemVisible = SystemLevelsVisible;
         _app.PresentMedia(this, PlayerLevelsVisible, systemVisible);
         _app.PresentMusicPage(this, MusicPageShown);
         bool progressVisible = !_expanded && EffectiveStyle == CompactStyle.Line && Settings.MusicIndicatorProgress && _mediaTrack is { HasTimeline: true, State: not MediaState.Stopped };
@@ -2829,7 +2831,7 @@ public partial class MainWindow
         UpdateQuotaCarousel();
         // When always-on system bars are silent and settled at rest, pause their frames; AudioLevelMeter.SoundResumed wakes them.
         bool systemActive = systemVisible && (_media?.AudioIdle != true || _compactEqualizer?.IsAtRest != true);
-        bool needed = SurfaceOnScreen && (MusicAudioActive && (musicVisible || progressVisible) || animations && systemActive);
+        bool needed = SurfaceOnScreen && (MusicAudioActive && (musicNeedsTicks || progressVisible) || animations && systemActive);
         // Frame-rate ticks only drive visible equalizer bars; the line indicator's progress moves a pixel every few seconds.
         bool bars = animations && (MusicAudioActive && PlayerLevelsVisible || systemActive);
         if (needed && bars)
