@@ -255,6 +255,10 @@ internal sealed class MonitorStrip : RasterTextElement
         public readonly bool Moving(double now) => _has && _value.Moving(now);
     }
     private Smooth[] _cores = [];
+    // The label and warning color use the snapshot average, even while the arc eases.
+    // CpuSample.Usage walks all cores, so read it once when the snapshot arrives.
+    private double? _cpuShare;
+    private MemoryLevel _cpuLevel;
     // The values ease on the shared row clock (RowFrames) at the memory mode's frame rate (MemoryPlan.Smoothing) so every compact
     // animation composes in the same frame instead of waking wpfgfx between RowFrames ticks. A mode without smoothing eases
     // nothing (the panel passes no motion); an ease already under way when the mode changes to it ends at 10 frames a second.
@@ -356,7 +360,12 @@ internal sealed class MonitorStrip : RasterTextElement
             if (count != _cores.Length) _cores = new Smooth[count];
             for (int i = 0; i < count; i++) moving |= _cores[i].Set(cpu!.Cores[i].Usage, motion, now);
         }
-        if ((Shown & CompactMonitorItems.Cpu) != 0) moving |= _cpu.Set(cpu?.Usage, motion, now);
+        if ((Shown & CompactMonitorItems.Cpu) != 0)
+        {
+            _cpuShare = cpu?.Usage;
+            _cpuLevel = _cpuShare is { } share ? ReadingLevels.OfShare(share) : MemoryLevel.Normal;
+            moving |= _cpu.Set(_cpuShare, motion, now);
+        }
         if ((Shown & CompactMonitorItems.Memory) != 0) moving |= _memory.Set(s?.Memory.OrDefault?.Shown(_free), motion, now);
         if ((Shown & CompactMonitorItems.Gpu) != 0) moving |= _gpu.Set(s?.Gpu.OrDefault is { NoReadings: false } gpu ? gpu.Usage : null, motion, now);
         if (moving) StartEasing(); else StopEasing();
@@ -489,7 +498,7 @@ internal sealed class MonitorStrip : RasterTextElement
                 if ((_values & item) == 0) return color;
                 double? share = item switch
                 {
-                    CompactMonitorItems.Cpu => s?.Cpu.OrDefault?.Usage,
+                    CompactMonitorItems.Cpu => _cpuShare,
                     CompactMonitorItems.Memory => s?.Memory.OrDefault?.Shown(_free),
                     _ => s?.Gpu.OrDefault is { NoReadings: false } gpu ? gpu.Usage : null,
                 };
@@ -569,6 +578,13 @@ internal sealed class MonitorStrip : RasterTextElement
         }
     }
 
+    private MemoryLevel StripLevel(CompactMonitorItems item, MonitorSnapshot? snapshot) => item switch
+    {
+        CompactMonitorItems.Cpu => _cpuLevel,
+        CompactMonitorItems.Charge => BatteryModel.Level(snapshot?.Battery.OrDefault, BatteryModel.LowPercent),
+        _ => ReadingLevels.Of(item, snapshot)
+    };
+
     private void UpdateLayeredSteady(double now)
     {
         double ppd = _dpi > 0 ? _dpi : MonitorDraw.PixelsPerDip(this), center = CompactLine.Middle(_row, _dpi);
@@ -579,7 +595,7 @@ internal sealed class MonitorStrip : RasterTextElement
         {
             int slot = SteadySlot(item);
             if (slot < 0) continue;
-            var level = item == CompactMonitorItems.Charge ? BatteryModel.Level(s?.Battery.OrDefault, BatteryModel.LowPercent) : ReadingLevels.Of(item, s);
+            var level = StripLevel(item, s);
             string color = _colors.At(item, level);
             var sig = (SteadySignature(item, s, color, level), ground, grid);
             if (_steadySig[slot] == sig) continue;
@@ -639,14 +655,15 @@ internal sealed class MonitorStrip : RasterTextElement
                 case CompactMonitorItems.Cpu:
                 {
                     hasCpu = true;
-                    int step = DialStep(_cpu.At(now));
-                    var level = ReadingLevels.Of(item, s);
+                    double? dial = _cpu.At(now);
+                    int step = DialStep(dial);
+                    var level = _cpuLevel;
                     string color = _colors.At(item, level);
                     if (force || step != _lastCpuStep || color != _lastCpuColor)
                     {
                         _lastCpuStep = step; _lastCpuColor = color;
                         using var dc = _moveCpu.RenderOpen();
-                        Gauge(dc, DialParts.Share, left, center, item, _cpu.At(now), s?.Cpu.OrDefault?.Usage, color, level, "C", s, ppd);
+                        Gauge(dc, DialParts.Share, left, center, item, dial, _cpuShare, color, level, "C", s, ppd);
                         _anyChildDrawn = true;
                     }
                     break;
@@ -699,7 +716,7 @@ internal sealed class MonitorStrip : RasterTextElement
         switch (item)
         {
             case CompactMonitorItems.Columns: Columns(drawing, layer, left, width, center, s?.Cpu.OrDefault, now); break;
-            case CompactMonitorItems.Cpu: Gauge(drawing, dial, left, center, item, _cpu.At(now), s?.Cpu.OrDefault?.Usage, color, level, "C", s, ppd); break;
+            case CompactMonitorItems.Cpu: Gauge(drawing, dial, left, center, item, _cpu.At(now), _cpuShare, color, level, "C", s, ppd); break;
             case CompactMonitorItems.Memory:
                 var memory = s?.Memory.OrDefault;
                 Gauge(drawing, dial, left, center, item, _memory.At(now), memory?.Shown(_free), memory is null ? Look.Tertiary : color, level, "M", s, ppd); break;
@@ -742,7 +759,7 @@ internal sealed class MonitorStrip : RasterTextElement
             }
             double left = Math.Round(x);
             // Each reading in the color of its level (ReadingLevels); the core columns take theirs core by core.
-            var level = item == CompactMonitorItems.Charge ? BatteryModel.Level(s?.Battery.OrDefault, BatteryModel.LowPercent) : ReadingLevels.Of(item, s);
+            var level = StripLevel(item, s);
             string color = _colors.At(item, level);
             DrawItem(drawing, layer, dial, item, left, width, center, s, color, level, ppd, now);
             if (partial) { drawing.Pop(); drawing.Pop(); drawing.Pop(); }
