@@ -15,6 +15,43 @@
     let running = false, button, watchedPlayer;
     let musicTracks;
     const liveTracks = new Set();
+    const lyricsObserver = new MutationObserver(sample);
+    let watchedPane, watchedList;
+
+    function watchLyrics(pane) {
+        const list = pane?.getAttribute("page-type") === "MUSIC_PAGE_TYPE_TRACK_LYRICS" && !pane.hidden
+            ? pane.querySelector(".synced-lyrics-vlist") : null;
+        if (pane !== watchedPane || list !== watchedList) {
+            lyricsObserver.disconnect();
+            // Keep listening for the list to mount even when playback polling sleeps.
+            if (pane) lyricsObserver.observe(pane, {
+                childList: true, subtree: true, attributes: true, attributeFilter: ["page-type", "hidden"]
+            });
+            if (list) lyricsObserver.observe(list, {
+                subtree: true, characterData: true, attributes: true, attributeFilter: ["class"]
+            });
+            watchedPane = pane;
+            watchedList = list;
+        }
+        return list;
+    }
+
+    function readLyrics(list) {
+        const row = list.querySelector(".synced-line.current .text-lyrics");
+        const text = clean(row?.querySelector(".lyric, .lyrics, .primary")?.textContent ??
+            Array.from(row?.childNodes || [])
+                .filter(node => !node.matches?.(".romaji, .romanization, .pinyin, .translation"))
+                .map(node => node.textContent).join(""));
+        lastSegments = row ? new WeakMap([[row, text]]) : new WeakMap();
+        if (!text || staleSegments.get(row) === text) return { text: "" };
+        staleSegments.delete(row);
+        const result = { text };
+        const reading = clean(row.querySelector(".romaji, .romanization, .pinyin")?.textContent).slice(0, 1024);
+        const translation = clean(row.querySelector(".translation")?.textContent).slice(0, 1024);
+        if (reading && reading !== text) result.romanization = reading;
+        if (translation && translation !== text && translation !== reading) result.translation = translation;
+        return result;
+    }
 
     function watchMusicTracks(tracks) {
         if (tracks === musicTracks) return;
@@ -136,8 +173,12 @@
         const musicVideo = musicSite && (player?.querySelector("video.html5-main-video") ||
             document.querySelector("ytmusic-player video, ytmusic-player audio"));
         if (musicSite) watchMusicTracks(musicVideo?.textTracks);
+        const lyrics = musicSite && watchLyrics(document.querySelector(
+            'ytmusic-tab-renderer[page-type="MUSIC_PAGE_TYPE_TRACK_LYRICS"]') ||
+            document.querySelector("ytmusic-tab-renderer:not([hidden])"));
+        const ccEnabled = youtube && cc?.getAttribute("aria-pressed") === "true";
         if (youtube) {
-            const enabled = cc?.getAttribute("aria-pressed") === "true" ||
+            const enabled = ccEnabled || lyrics ||
                 (musicSite && Array.from(musicTracks || []).some(showing));
             watchPlayer(enabled ? null : player, cc);
             if (!enabled) {
@@ -182,6 +223,9 @@
         watchCues(tracks || null);
         if (tracks?.length) {
             alternate = readTracks(tracks, video.currentTime);
+            text = alternate.text;
+        } else if (lyrics && !ccEnabled) {
+            alternate = readLyrics(lyrics);
             text = alternate.text;
         } else if (youtube && document.hidden && timing?.id === identity) {
             text = timing.lookup(video.currentTime);
@@ -228,6 +272,7 @@
         watchPlayer(null, null);
         watchCues();
         watchMusicTracks(null);
+        watchLyrics(null);
         clearInterval(timer);
         timer = null;
         observed = null;
