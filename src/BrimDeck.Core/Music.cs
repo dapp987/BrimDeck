@@ -88,6 +88,12 @@ public sealed record CompactMusicLayout(double MiddleWidth, double RingSize, dou
 {
     // The narrowest scrolling lyric: about one and a half characters. Below it the lyric rests, clipped.
     public const double MinimumText = 18;
+
+    // A title moves on the marquee clock. Its text and cover change on media events.
+    // The page and line indicator request their own position updates.
+    public static bool NeedsMusicTick(CompactMusicText text, bool equalizer, bool playerClock) =>
+        text == CompactMusicText.Lyrics || equalizer || playerClock;
+
     public double Scale { get; init; } = 1;
     public double ContentWidth { get; init; }
     public double RowHeight { get; init; } = 24;

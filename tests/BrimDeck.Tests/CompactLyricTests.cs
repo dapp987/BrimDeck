@@ -4,6 +4,13 @@ internal static class CompactLyricTests
 {
     public static void Run(Action<string, bool> check)
     {
+        check("Static compact music skips periodic ticks but keeps lyrics, bars and player clocks",
+            !CompactMusicLayout.NeedsMusicTick(CompactMusicText.None, false, false)
+            && !CompactMusicLayout.NeedsMusicTick(CompactMusicText.Title, false, false)
+            && CompactMusicLayout.NeedsMusicTick(CompactMusicText.Lyrics, false, false)
+            && CompactMusicLayout.NeedsMusicTick(CompactMusicText.None, true, false)
+            && CompactMusicLayout.NeedsMusicTick(CompactMusicText.Title, false, true));
+
         var gap = new CompactLyricGap();
         string? Video(string line, long ms, string media = "a", bool seeking = false) =>
             gap.Show(line, ms, browser: true, music: false, media, seeking);
