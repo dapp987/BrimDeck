@@ -2,6 +2,11 @@ namespace BrimDeck.Core;
 
 public readonly record struct SecondaryLines(string First, string Second)
 {
+    // Fixed elements align to the primary row. Auto-height elements use a
+    // bottom margin to reserve the space occupied by the extra lyrics.
+    public static (double Height, double Bottom) PrimaryBox(double height, double extra, bool lyrics) =>
+        double.IsFinite(height) ? (lyrics ? height - extra : height, 0) : (height, extra);
+
     public int Count => string.IsNullOrEmpty(First) ? 0 : string.IsNullOrEmpty(Second) ? 1 : 2;
     public string Text => Count switch { 2 => First + "\n" + Second, 1 => First, _ => "" };
     public double Depth(double scale) => Count * Math.Ceiling(16 * scale);

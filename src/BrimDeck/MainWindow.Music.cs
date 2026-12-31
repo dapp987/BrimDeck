@@ -2008,7 +2008,7 @@ public partial class MainWindow
             : LyricSweepAt(track, now, position);
         _karaokeWords = words;
         string currentLine;
-        bool secondaryChanged = false;
+        SecondaryLines secondary = default;
         if (page && _lyricCurrent is not null)
         {
             // The current line and as many lines before and after it as the window has; before the timeline comes they stand at
@@ -2024,7 +2024,7 @@ public partial class MainWindow
 #endif
             UpdateTimedLyrics(window.Current, window.Before, window.After, Settings.MusicSecondaryLyrics ? window.Secondary(Settings).Text : Settings.MusicLyricsTranslation ? window.Translation : "", words, preview is null ? Animated(sweep) : sweep with { Rate = 0 });
         }
-        else currentLine = _expanded ? CurrentLyrics(track).Current : CompactCurrentLine(track, out secondaryChanged);
+        else currentLine = _expanded ? CurrentLyrics(track).Current : CompactCurrentLine(track, out secondary);
         // While a track change's title shows in the lyric's place (_trackInPart), the line waits; the row is built again when it ends.
 #if MEM_BENCH
         if ((MemBench.Hold & 32) != 0 && _expanded) return;
@@ -2034,7 +2034,7 @@ public partial class MainWindow
             if (CompactLyrics) _compactLyricDirty = true;
         }
         else if (CompactLyrics && !_trackInPart && !PausedHides(PausedMusicHide.Text)
-            && CompactCue(track, currentLine) is var cue && (_compactLyric != cue || secondaryChanged))
+            && CompactCue(track, currentLine, secondary, out bool secondaryChanged) is var cue && (_compactLyric != cue || secondaryChanged))
         {
             _compactLyric = cue;
             // A new line scrolls again, also a line that comes back later in the song.
@@ -2243,26 +2243,32 @@ public partial class MainWindow
         var mode = CompactTextMode;
         if (mode == CompactMusicText.None) return "";
         if (mode == CompactMusicText.Title) return TrackCaption(track);
-        var current = CompactCurrentLine(track, out _);
-        _compactLyric = CompactCue(track, current);
+        var current = CompactCurrentLine(track, out var secondary);
+        _compactLyric = CompactCue(track, current, secondary, out _);
         return _compactLyric.Length > 0 ? _compactLyric : TrackCaption(track);
     }
 
     private readonly CompactLyricGap _compactGap = new();
     private DispatcherTimer? _gapTimer;
 
-    private string CompactCue(MediaTrack track, string line)
+    private string CompactCue(MediaTrack track, string line, SecondaryLines secondary, out bool resized)
     {
         bool browser = _browserCaption is not null;
         if (!browser && (_lyrics.Instrumental || (!track.IsQqMusic && line.Length == 0)))
         {
             _gapTimer?.Stop();
             _compactGap.Reset();
+            resized = SetSecondary(default);
             return _lyrics.Instrumental && !Settings.MusicInstrumentalTitle ? "♪" : "";
         }
         long now = Environment.TickCount64;
         string? cue = _compactGap.Show(line, now, browser, !browser || BrowserMusic,
-            browser ? BrowserMedia : null, _seekPreview.Pending is not null || (browser && BrowserSeeking));
+            browser ? BrowserMedia : null, _seekPreview.Pending is not null || (browser && BrowserSeeking), secondary);
+        // A short gap still displays the previous primary line. Release its
+        // readings only when that line expires, changes or is explicitly reset.
+        var next = Settings.MusicSecondaryLyrics ? _compactGap.Secondary : default;
+        bool sameTextNeedsFit = _secondary != next && cue == _compactLyric && TextFollowsLength;
+        resized = SetSecondary(next) || sameTextNeedsFit;
         // Paused sessions do not tick. Wake once at the deadline, even if no new frame arrives.
         long remaining = _compactGap.Remaining(now);
         if (remaining == 0) _gapTimer?.Stop();
@@ -2667,7 +2673,8 @@ public partial class MainWindow
             // marks and their text against that one line, whatever their own heights.
             bool sized = double.IsFinite(element.Height);
             next.Add(part, new(element, room, element.Margin.Left, edge));
-            element.Margin = new Thickness(element.Margin.Left + left, sized ? CompactLine.Top(grid.Height, element.Height, dpi) : 0, element.Margin.Right, 0);
+            var box = SecondaryLines.PrimaryBox(element.Height, grid.Height - row, part is CompactPart.Music);
+            element.Margin = new Thickness(element.Margin.Left + left, sized ? CompactLine.Top(row, box.Height, dpi) : 0, element.Margin.Right, box.Bottom);
             element.HorizontalAlignment = HorizontalAlignment.Left; element.VerticalAlignment = sized ? VerticalAlignment.Top : VerticalAlignment.Center;
         }
         if (previousQuotaCarousel != _quotaCarousel) previousQuotaCarousel?.SetRunning(false, false);

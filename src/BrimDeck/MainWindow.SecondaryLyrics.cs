@@ -12,20 +12,17 @@ public partial class MainWindow
     private int SecondaryRows => Settings.MusicSecondaryLyrics && CompactTextMode == CompactMusicText.Lyrics
         && EffectiveStyle != CompactStyle.Line && !CompactColumnMode ? _secondary.Count : 0;
 
-    private string CompactCurrentLine(MediaTrack track, out bool resized)
+    private string CompactCurrentLine(MediaTrack track, out SecondaryLines secondary)
     {
-        resized = false;
+        secondary = default;
         if (!Settings.MusicSecondaryLyrics || !CompactLyrics || _trackInPart || PausedHides(PausedMusicHide.Text)
             || _seekPreview.Pending is not null || BrowserSeeking || CompactColumnMode)
         {
-            if (_secondary.Count > 0) resized = SetSecondary(default);
             return CurrentLyrics(track).Current;
         }
         // Resolve all three strings from one clock sample, even across a fast seek.
         var current = CurrentLyricWindow(track, track.Position(DateTimeOffset.UtcNow), 0, 0);
-        var next = current.Secondary(Settings);
-        bool sameTextNeedsFit = _secondary != next && current.Current == _compactLyric && TextFollowsLength;
-        resized = SetSecondary(next) || sameTextNeedsFit;
+        secondary = current.Secondary(Settings);
         return current.Current;
     }
 

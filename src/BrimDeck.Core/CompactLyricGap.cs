@@ -3,6 +3,7 @@ namespace BrimDeck.Core;
 // Presentation only. The page, karaoke and provider clocks keep their original timing.
 public sealed class CompactLyricGap
 {
+    public SecondaryLines Secondary { get; private set; }
     private string? _last, _media;
     private bool _browser, _started;
     private long? _until;
@@ -18,6 +19,7 @@ public sealed class CompactLyricGap
     public void Seek()
     {
         _last = null;
+        Secondary = default;
         _until = null;
     }
 
@@ -26,7 +28,7 @@ public sealed class CompactLyricGap
     // Null means the normal compact fallback. An empty live browser frame is a gap,
     // whereas a missing browser frame hands control back to the local provider.
     public string? Show(string line, long now, bool browser = false, bool music = true,
-        string? media = null, bool seeking = false)
+        string? media = null, bool seeking = false, SecondaryLines secondary = default)
     {
         if (_browser != browser || _media != media)
         {
@@ -39,6 +41,7 @@ public sealed class CompactLyricGap
         {
             _started = true;
             _until = null;
+            Secondary = secondary;
             return _last = line;
         }
         if (!_started) return null;
@@ -51,11 +54,12 @@ public sealed class CompactLyricGap
         return music ? "♪" : "•••";
     }
 
-    // Auto width can grow to fit a new line, but never contracts between cues.
+    // Keep the last width only for silence. A real cue can shrink or grow.
     // The regular layout still applies the monitor and user limits.
     public double Room(double measured, double size)
     {
         if (size != _size) { _size = size; _room = 0; }
-        return _room = Math.Max(_room, measured);
+        if (_last is not null) _room = measured;
+        return _room > 0 ? _room : measured;
     }
 }
