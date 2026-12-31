@@ -26,6 +26,7 @@ $requiredCore = @(
     'Enhanced reports upstream releases without installing stock updates'
 )
 $requiredBrowser = @(
+    'ASR keeps valid speech across untimed markers and malformed intervals'
     'Background YouTube follows CC without layout and resyncs on visibility changes'
     'Background YouTube uses only a showing timed track when the renderer disappears'
     'Hidden playback uses the selected timeline even when YouTube freezes rendered words'

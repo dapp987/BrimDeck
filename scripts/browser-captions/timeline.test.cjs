@@ -56,3 +56,13 @@ test("JSON3 rejects invalid and excessive inputs and bounds displayed text", () 
     assert.equal(track(...Array(33).fill(cue(0, 1000, "A"))), null);
     assert.equal(track(cue(0, 1000, "A".repeat(2000)))(0).length, 1024);
 });
+
+test("ASR keeps valid speech across untimed markers and malformed intervals", () => {
+    const at = track(cue(0, 800, "A", {wWinId: 1}),
+        cue(700, undefined, "\n", {wWinId: 1, aAppend: 1}),
+        cue(900, -1, "invalid"), cue(1000, 200, "B", {wWinId: 1}),
+        cue(1100, 999, "invalid", {wWinId: -1}),
+        cue(1400, 600, "C", {wWinId: 1}));
+    assert.equal(typeof at, "function");
+    assert.deepEqual([0, .8, .95, 1, 1.2, 1.4, 2, .5].map(at), ["A", "", "", "B", "", "C", "", "A"]);
+});

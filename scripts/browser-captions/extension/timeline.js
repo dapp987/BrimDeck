@@ -13,9 +13,11 @@
             const { tStartMs: start, dDurationMs: duration, wWinId: window, segs } = event;
             // JSON3 includes window definitions alongside the actual cues.
             if (segs == null) continue;
-            if (!Array.isArray(segs) || (remaining -= segs.length) < 0 ||
-                !validTime(start) || !validTime(duration) || !validTime(start + duration) ||
-                (window != null && !validTime(window))) return null;
+            if (!Array.isArray(segs) || (remaining -= segs.length) < 0) return null;
+            // An automatic track can include untimed markers. Skip just the
+            // unusable interval without discarding the surrounding speech.
+            if (!validTime(start) || !validTime(duration) || !validTime(start + duration) ||
+                (window != null && !validTime(window))) continue;
             let offset = 0, text = "";
             const parts = [];
             for (const seg of segs) {
